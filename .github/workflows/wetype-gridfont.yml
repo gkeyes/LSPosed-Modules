@@ -1,0 +1,41 @@
+name: WeType Grid Font API 102
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'modules/wetype-gridfont/**'
+      - '.github/workflows/wetype-gridfont.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.1'
+      - name: Build debug APK
+        working-directory: modules/wetype-gridfont
+        run: gradle --no-daemon assembleDebug
+      - name: Verify module metadata and signature
+        working-directory: modules/wetype-gridfont
+        run: |
+          apk=$(find build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$apk"
+          unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx local.wetype.gridfont.Entry
+          unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx com.tencent.wetype
+          unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx targetApiVersion=102
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WeTypeGridFont-2.0-api102-debug
+          path: modules/wetype-gridfont/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
