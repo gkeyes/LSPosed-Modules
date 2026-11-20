@@ -9,3 +9,5 @@
 | 振动与触感联动 | 102 | [源码及构建说明](modules/haptic-gate) |
 
 [振动模块构建](https://github.com/gkeyes/LSPosed-Modules/actions/workflows/haptic-gate.yml) · [主题模块公开发布](https://github.com/Xposed-Modules-Repo/io.github.gkeyes.themeimport/releases)
+
+[合并前的提交历史、分支、标签和发布附件](https://github.com/gkeyes/LSPosed-Modules/tree/archive/pre-consolidation)
