@@ -13,6 +13,10 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    lint {
+        // This sideloaded LSPosed module keeps its existing Android compatibility target.
+        disable += 'ExpiredTargetSdkVersion'
+    }
     packaging { resources { merges += 'META-INF/xposed/*' } }
 }
 dependencies {
