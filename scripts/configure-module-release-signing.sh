@@ -9,7 +9,7 @@ backup_dir=${1:?Pass an absolute directory for the encrypted PKCS12 backups}
 [[ $(gh api user --jq .login) == gkeyes ]]
 [[ $(gh api "repos/$repo" --jq .permissions.admin) == true ]]
 
-trap 'unset MODULE_STORE_PASSWORD repeat' EXIT
+trap 'unset MODULE_STORE_PASSWORD' EXIT
 for module in HAPTIC WETYPE; do
   key="$backup_dir/$module-release.p12"
   pin_name="${module}_RELEASE_CERT_SHA256"
@@ -23,15 +23,18 @@ for module in HAPTIC WETYPE; do
     exit 1
   fi
 
-  IFS= read -rs -p "$module key password: " MODULE_STORE_PASSWORD
-  printf '\n'
+  password_file="$backup_dir/$module-release.password"
+  if [[ -f "$password_file" ]]; then
+    MODULE_STORE_PASSWORD=$(<"$password_file")
+  elif [[ -f "$key" ]]; then
+    IFS= read -rs -p "$module key password: " MODULE_STORE_PASSWORD
+    printf '\n'
+  else
+    MODULE_STORE_PASSWORD=$(openssl rand -hex 32)
+    (set -o noclobber; printf '%s\n' "$MODULE_STORE_PASSWORD" > "$password_file")
+  fi
   export MODULE_STORE_PASSWORD
   if [[ ! -f "$key" ]]; then
-    [[ ${#MODULE_STORE_PASSWORD} -ge 20 ]]
-    IFS= read -rs -p "Repeat $module key password: " repeat
-    printf '\n'
-    [[ "$MODULE_STORE_PASSWORD" == "$repeat" ]]
-    unset repeat
     keytool -genkeypair -storetype PKCS12 -keystore "$key" -alias release \
       -keyalg RSA -keysize 3072 -validity 10950 -dname "CN=gkeyes $module Release" \
       -storepass:env MODULE_STORE_PASSWORD -keypass:env MODULE_STORE_PASSWORD
