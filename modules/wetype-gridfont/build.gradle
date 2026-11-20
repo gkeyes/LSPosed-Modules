@@ -1,7 +1,7 @@
-plugins { id 'com.android.application' version '8.7.3' }
+plugins { id 'com.android.application' version '9.2.1' }
 android {
     namespace 'local.wetype.gridfont'
-    compileSdk 35
+    compileSdk 37
     defaultConfig {
         applicationId 'local.wetype.gridfont'
         minSdk 26

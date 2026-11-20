@@ -6,4 +6,4 @@
 
 ## 构建
 
-用 JDK 17、Android SDK 35 与 Gradle 8.9，在本目录运行 `gradle assembleDebug`。调试 APK 不使用旧版签名，不能直接覆盖旧 APK；已签名的升级包需用与旧版相同的签名。当前提交是源码，尚未在真机验证 API 102 注入。
+使用 JDK 17（或 21）、Android SDK 37 与 Gradle 9.5.1，在本目录运行 `gradle assembleDebug`。SDK 37 是 API 和 Service 两个 AAR 声明的最低编译 SDK。调试 APK 不使用旧版签名，不能直接覆盖旧 APK；升级包需与旧版签名一致。当前仅提供源码，尚未在真机验证 API 102 注入。
