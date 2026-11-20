@@ -1,0 +1,31 @@
+{
+  "commit": "d8e18a9231bdd961fc02f2a232c1ea452e606db6",
+  "run_url": "https://github.com/gkeyes/LSPosed-Modules/actions/runs/44770810075",
+  "run_number": 1,
+  "event": "push",
+  "result": "success",
+  "jobs": [
+    {
+      "name": "build",
+      "result": "success",
+      "failed_steps": []
+    },
+    {
+      "name": "sign",
+      "result": "skipped",
+      "failed_steps": []
+    },
+    {
+      "name": "publish",
+      "result": "skipped",
+      "failed_steps": []
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "unsigned-release-input",
+      "url": "https://github.com/gkeyes/LSPosed-Modules/actions/runs/44770810075/artifacts/14646947147"
+    }
+  ],
+  "updated_at": "2026-11-20T16:12:57Z"
+}
