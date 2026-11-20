@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'io.github.gkeyes.themeimport'
+    compileSdk 37
+    defaultConfig {
+        applicationId 'io.github.gkeyes.themeimport'
+        minSdk 34
+        targetSdk 35
+        versionCode 13
+        versionName '0.13.0-api102'
+    }
+    sourceSets { main { assets.srcDirs = [] } }
+    buildTypes { release { minifyEnabled false } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { abortOnError true }
+}
+
+androidComponents {
+    // AGP enables host tests by default only for the tested (debug) build type.
+    beforeVariants(selector().withBuildType('release')) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE].enable = true
+    }
+}
+
+dependencies {
+    compileOnly 'io.github.libxposed:api:102.0.0'
+    implementation 'io.github.libxposed:service:102.0.0'
+    testImplementation 'junit:junit:4.13.2'
+}

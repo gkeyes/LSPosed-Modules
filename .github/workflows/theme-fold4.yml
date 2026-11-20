@@ -1,0 +1,50 @@
+name: Fold 4 API 102 APK
+on:
+  push:
+    branches: [main]
+    paths: ['modules/theme-import/fold4/**', '.github/workflows/theme-fold4.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fold4-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    defaults:
+      run:
+        working-directory: modules/theme-import/fold4
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Verify final APK, entries, scope and manifest
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/apksigner" verify "$APK"
+          "$TOOLS/aapt2" dump xmltree "$APK" --file AndroidManifest.xml > manifest.txt
+          python3 - <<'PY'
+          import zipfile, pathlib, re
+          z=zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk')
+          entries=z.read('META-INF/xposed/java_init.list').decode().splitlines()
+          assert entries and all(x.startswith('io.github.gkeyes.themeimport.Fold4') for x in entries)
+          dex=b''.join(z.read(x) for x in z.namelist() if re.fullmatch(r'classes\d*\.dex',x))
+          for x in entries: assert ('L'+x.replace('.','/')+';').encode() in dex
+          assert z.read('META-INF/xposed/scope.list').strip()==b'com.android.thememanager'
+          assert b'minApiVersion=102' in z.read('META-INF/xposed/module.prop')
+          assert 'assets/xposed_init' not in z.namelist()
+          assert not re.search(r'E: activity(?:-alias)?\b',pathlib.Path('manifest.txt').read_text())
+          PY
+          mkdir dist
+          cp "$APK" dist/ThemeRestore-Fold4-api102-debug.apk
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with: {name: Fold4-ThemeRestore-API102, path: modules/theme-import/fold4/dist/, if-no-files-found: error}
