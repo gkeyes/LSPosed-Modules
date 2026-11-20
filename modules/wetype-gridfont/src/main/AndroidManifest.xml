@@ -1,7 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="双栏候选字号" android:description="@string/module_description" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light">
-        <activity android:name=".Settings" android:exported="true">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><category android:name="de.robv.android.xposed.category.MODULE_SETTINGS"/></intent-filter>
-        </activity>
-    </application>
-</manifest>

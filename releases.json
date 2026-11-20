@@ -1,0 +1,57 @@
+[
+  {
+    "repository": "gkeyes/HapticGate102",
+    "tag": "ci-44344028230-1",
+    "title": "Debug build b70cc27",
+    "prerelease": true,
+    "published_at": "2026-11-18T16:11:08Z",
+    "notes": "GitHub Actions debug snapshot. Debug signing keys may differ between builds.",
+    "assets": [
+      {
+        "name": "HapticGate102-debug.apk",
+        "size": 2486585,
+        "sha256": "f1c5cb63c57cf7cc7b9700c598eda2bdd6f3d1cf70f0345378805811fb019131"
+      }
+    ]
+  },
+  {
+    "repository": "gkeyes/HapticGate102",
+    "tag": "ci-44337594815-1",
+    "title": "Debug build d03bc39",
+    "prerelease": true,
+    "published_at": "2026-11-18T15:37:53Z",
+    "notes": "GitHub Actions debug snapshot. Debug signing keys may differ between builds.",
+    "assets": [
+      {
+        "name": "HapticGate102-debug.apk",
+        "size": 2485433,
+        "sha256": "23cb70230270ab4b478c31dbf0f721ecb0757453e08c887f32b9981984ea3bca"
+      }
+    ]
+  },
+  {
+    "repository": "gkeyes/hyperos-theme-import-lsposed",
+    "tag": "13-0.13.0-api102",
+    "title": "0.13.0-api102",
+    "prerelease": false,
+    "published_at": "2026-11-20T01:17:51Z",
+    "notes": "\n- 18 Fold 首个正式签名发布，包名保持 `io.github.gkeyes.themeimport`。后续 Release 使用同一签名证书，支持覆盖升级。\n- 九个目录功能默认开启；保留 LSPosed 模块设置中的独立开关和已保存的选择。\n- 保留原生本地 MTZ 导入、混搭入口、布局与添加校验。智能助理的推荐和功能分类分别控制；分类可能只返回时钟、天气组，内容由服务端提供。\n- 旧 Debug 测试包与本次签名不同；首次更换只卸载本模块后再装，重新启用 LSPosed 作用域。不要卸载或清数据目标应用。\n- 本版只发布 18 Fold `main`；不改 `fold4` 或 HyperCeiler。\n\n\nAPK 签名证书 SHA-256：`a6d9e7fe757502e17e4198c5fbd4e97d37330e1b7f6a1bf4774919137959d201`\n",
+    "assets": [
+      {
+        "name": "SHA256SUMS.txt",
+        "size": 104,
+        "sha256": "e0e3ed3ef820781b424eb96ab91ea2c2a8e3d10234f16bf4d61ce57babf966cb"
+      },
+      {
+        "name": "SIGNING-CERT-SHA256.txt",
+        "size": 65,
+        "sha256": "2bba407875156ac215d86d64e74710830330c270e4322e9b264b704b88a7f7ca"
+      },
+      {
+        "name": "theme-import-18fold-0.13.0-api102.apk",
+        "size": 2172444,
+        "sha256": "54e55b7d6eed696a4e3f2a338303086dbddd150a66cec60adc5a4bdb2dfdb6b9"
+      }
+    ]
+  }
+]

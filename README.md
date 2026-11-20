@@ -1,11 +1,10 @@
-# LSPosed 模块合集
+# 合并前的 Git 历史与发布附件
 
-三个独立模块，分别安装、分别启用。不要把同一模块的旧版和新版同时启用。
+正在维护的三个模块位于 [main](https://github.com/gkeyes/LSPosed-Modules/tree/main)。本分支保存两个原私有仓库的分支、标签、提交历史和三次 Release 的原始附件。签名私钥由原持有人单独保管。
 
-| 模块 | API | 当前内容 |
-| --- | --- | --- |
-| 主题导入与混搭恢复 | 102 | [18 Fold 和 Fold 4 源码、构建及正式安装包](modules/theme-import) |
-| 微信输入法·双栏候选字号 | 102 | [源码及构建说明](modules/wetype-gridfont) · [Actions 构建](https://github.com/gkeyes/LSPosed-Modules/actions/workflows/wetype-gridfont.yml) |
-| 振动与触感联动 | 102 | [源码及构建说明](modules/haptic-gate) |
+| 原仓库 | 历史 | 分支 | 提交数 |
+| --- | --- | --- | --- |
+| HapticGate102 | [history.bundle](HapticGate102/history.bundle) | main | 9 |
+| hyperos-theme-import-lsposed | [history.bundle](hyperos-theme-import-lsposed/history.bundle) | main、fold4 | 74 |
 
-[振动模块构建](https://github.com/gkeyes/LSPosed-Modules/actions/workflows/haptic-gate.yml) · [主题模块公开发布](https://github.com/Xposed-Modules-Repo/io.github.gkeyes.themeimport/releases)
+下载对应 bundle 后，可用 `git clone --mirror history.bundle restored.git` 恢复所有 Git 引用。发布说明及各附件的 SHA-256 见 [releases.json](releases.json)。
