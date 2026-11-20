@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'local.wetype.gridfont'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'local.wetype.gridfont'
+        minSdk 26
+        targetSdk 32
+        versionCode 3
+        versionName '2.0-api102'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging { resources { merges += 'META-INF/xposed/*' } }
+}
+dependencies {
+    compileOnly 'io.github.libxposed:api:102.0.0'
+    implementation 'io.github.libxposed:service:102.0.0'
+}
