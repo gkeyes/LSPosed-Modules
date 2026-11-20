@@ -77,6 +77,20 @@ jobs:
           test -n "$platform"
           "$manager" --sdk_root="$ANDROID_HOME" --channel=3 "$platform" 'build-tools;36.0.0'
           gradle --no-daemon --stacktrace assembleRelease
+          shopt -s nullglob
+          inputs=(build/outputs/apk/release/*-unsigned.apk)
+          [[ ${#inputs[@]} == 1 ]]
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "${inputs[0]}" > "$RUNNER_TEMP/module-manifest.xml"
+          python3 - "$RUNNER_TEMP/module-manifest.xml" <<'PY'
+          import sys
+          from xml.etree import ElementTree as ET
+
+          root = ET.parse(sys.argv[1]).getroot()
+          name = '{http://schemas.android.com/apk/res/android}name'
+          categories = {item.get(name) for item in root.iter('category')}
+          assert 'android.intent.category.LAUNCHER' not in categories
+          assert 'de.robv.android.xposed.category.MODULE_SETTINGS' in categories
+          PY
       - name: Sign and verify APK
         if: github.event_name == 'workflow_dispatch'
         id: signed

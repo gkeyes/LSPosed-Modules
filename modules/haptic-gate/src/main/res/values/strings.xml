@@ -1,1 +1,3 @@
-<resources><string name="description">统一 HyperOS 控制中心振动与触感开关</string></resources>
+<resources><string name="description">统一 HyperOS 控制中心振动与触感开关</string>    <string name="settings_title">统一触感开关</string>
+    <string name="settings_instructions">触感联动使用系统现有的振动开关。请在 LSPosed 启用模块并勾选系统框架和微信输入法。日常开关可在系统控制中心或声音与振动设置中调整。</string>
+</resources>
