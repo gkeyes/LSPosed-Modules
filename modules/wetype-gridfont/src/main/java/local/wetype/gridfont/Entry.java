@@ -15,13 +15,14 @@ public final class Entry extends XposedModule {
     static final String KEY = "percent";
     static final int DEFAULT = 125;
     private static final int TARGET_VERSION = 59201;
+    private volatile boolean topNumberPad;
 
     static int clamp(int percent) { return Math.max(80, Math.min(180, percent)); }
 
     @Override public void onPackageReady(PackageReadyParam param) {
         if (!TARGET.equals(param.getPackageName())) return;
+        ClassLoader loader = param.getClassLoader();
         try {
-            ClassLoader loader = param.getClassLoader();
             Class<?> holder = Class.forName("com.tencent.wetype.plugin.hld.alternativet9.f", false, loader);
             Class<?> callback = Class.forName("wc.l", false, loader);
             Class<?> listener = Class.forName("com.tencent.wetype.plugin.hld.alternative.b", false, loader);
@@ -42,6 +43,19 @@ public final class Entry extends XposedModule {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             Log.w("GridFont", "Unsupported WeType build or framework", e);
         }
+        try {
+            topNumberPad = getRemotePreferences(GROUP).getBoolean("top_number_pad", false);
+            if (!topNumberPad) return;
+            TopCandidates.install(this, loader, () -> topNumberPadEnabled() && NumberPad.isActive());
+            NumberPad.install(this, loader);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            topNumberPad = false;
+            Log.w("GridFont", "Unable to enable the split keyboard layout", e);
+        }
+    }
+
+    boolean topNumberPadEnabled() {
+        return topNumberPad;
     }
 
     int preferredPercent() {
