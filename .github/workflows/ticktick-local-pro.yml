@@ -31,12 +31,13 @@ jobs:
 
       - name: Assemble (debug)
         id: build
-        continue-on-error: true
         working-directory: modules/ticktick-local-pro
-        run: gradle assembleDebug --stacktrace 2>&1 | tee /tmp/build.log
+        run: |
+          set -o pipefail
+          gradle assembleDebug --stacktrace 2>&1 | tee /tmp/build.log
 
       - name: Upload APK
-        if: steps.build.outcome == 'success'
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ticktick-local-pro
@@ -46,16 +47,17 @@ jobs:
       - name: Record status
         if: always()
         run: |
-          result="${{ steps.build.outcome }}"
-          if [ -z "$result" ]; then result="unknown"; fi
-          err=$(grep -E "error:|FAILURE|Execution failed|Caused by:|What went wrong" /tmp/build.log 2>/dev/null \
-                | head -6 | tr '\n' '~' | tr -d '"' | cut -c1-900)
+          if [ "${{ job.status }}" = "success" ]; then result="success"; else result="failure"; fi
+          block=$(sed -n '/What went wrong/,/Try:/p' /tmp/build.log 2>/dev/null | tr '\n' '~' | tr -d '"' | cut -c1-900)
+          if [ -z "$block" ]; then
+            block=$(tail -40 /tmp/build.log 2>/dev/null | tr '\n' '~' | tr -d '"' | cut -c1-900)
+          fi
           printf '{"result":"%s","errors":"%s","commit":"%s","run_url":"https://github.com/%s/actions/runs/%s"}\n' \
-            "$result" "$err" "${{ github.sha }}" "${{ github.repository }}" "${{ github.run_id }}" \
+            "$result" "$block" "${{ github.sha }}" "${{ github.repository }}" "${{ github.run_id }}" \
             > ticktick-build-status.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add ticktick-build-status.json
-          short=$(echo "$err" | cut -c1-120)
+          short=$(echo "$block" | cut -c1-150)
           git commit -m "chore(ticktick-local-pro): build=${result} ${short} [skip ci]" || true
           git push || true

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="37" />
-    <application android:label="TickTick Local Pro" android:allowBackup="false" />
+    <application
+        android:label="TickTick Local Pro"
+        android:allowBackup="false" />
 </manifest>
