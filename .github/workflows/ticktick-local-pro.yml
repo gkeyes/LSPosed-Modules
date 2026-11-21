@@ -27,7 +27,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.5.1'
+          gradle-version: current
+
+      - name: Gradle version
+        run: gradle --version
+        working-directory: modules/ticktick-local-pro
 
       - name: Assemble (debug)
         id: build
@@ -48,16 +52,17 @@ jobs:
         if: always()
         run: |
           if [ "${{ job.status }}" = "success" ]; then result="success"; else result="failure"; fi
+          gv=$(gradle --version 2>/dev/null | grep -E '^Gradle ' | head -1)
           block=$(sed -n '/What went wrong/,/Try:/p' /tmp/build.log 2>/dev/null | tr '\n' '~' | tr -d '"' | cut -c1-900)
           if [ -z "$block" ]; then
             block=$(tail -40 /tmp/build.log 2>/dev/null | tr '\n' '~' | tr -d '"' | cut -c1-900)
           fi
-          printf '{"result":"%s","errors":"%s","commit":"%s","run_url":"https://github.com/%s/actions/runs/%s"}\n' \
-            "$result" "$block" "${{ github.sha }}" "${{ github.repository }}" "${{ github.run_id }}" \
+          printf '{"result":"%s","gradle":"%s","errors":"%s","commit":"%s","run_url":"https://github.com/%s/actions/runs/%s"}\n' \
+            "$result" "$gv" "$block" "${{ github.sha }}" "${{ github.repository }}" "${{ github.run_id }}" \
             > ticktick-build-status.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add ticktick-build-status.json
-          short=$(echo "$block" | cut -c1-150)
-          git commit -m "chore(ticktick-local-pro): build=${result} ${short} [skip ci]" || true
+          short=$(echo "$block" | cut -c1-110)
+          git commit -m "chore(ticktick-local-pro): build=${result} ${gv} ${short} [skip ci]" || true
           git push || true
