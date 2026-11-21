@@ -113,7 +113,7 @@ public final class Settings extends Activity implements XposedServiceHelper.OnSe
             slider.setProgress(percent - 80);
             render(percent);
             slider.setEnabled(true);
-            status.setText("100% 为原字号。双栏候选区的长词会按格子宽度自动缩小。预览仅展示基础字号，松手自动保存。");
+            status.setText("100% 为原字号。格子宽度随候选词长短变化，字号以上方滑杆为准。预览仅展示基础字号，松手自动保存。");
         } catch (RuntimeException e) {
             remote = null;
             slider.setEnabled(false);

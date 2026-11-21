@@ -1,12 +1,10 @@
 package local.wetype.gridfont;
 
-import android.content.SharedPreferences;
+import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.util.Log;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.TextView;
 import java.lang.reflect.Constructor;
 import java.util.List;
 import io.github.libxposed.api.XposedModule;
@@ -29,53 +27,38 @@ public final class Entry extends XposedModule {
             Class<?> listener = Class.forName("com.tencent.wetype.plugin.hld.alternative.b", false, loader);
             Constructor<?> ctor = holder.getDeclaredConstructor(View.class, float.class, float.class,
                     float.class, int.class, callback, int.class, listener);
-            int candidateLabelId = candidateLabelId(loader);
             hook(ctor).intercept(chain -> {
                 List<Object> args = chain.getArgs();
                 if (!Integer.valueOf(3).equals(args.get(6))) return chain.proceed();
                 View item = (View) args.get(0);
-                int percent = 100;
-                boolean fitCandidates = false;
-                try {
-                    PackageInfo info = item.getContext().getPackageManager().getPackageInfo(TARGET, 0);
-                    if (info.versionCode == TARGET_VERSION) {
-                        SharedPreferences prefs = getRemotePreferences(GROUP);
-                        percent = clamp(prefs.getInt(KEY, DEFAULT));
-                        fitCandidates = candidateLabelId != View.NO_ID
-                                && ("4.0.1".equals(info.versionName) || "4.0.1.59201".equals(info.versionName));
-                    }
-                } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-                    // Fail open: the input method still renders at its original size.
-                }
-                float preferredPx = ((Float) args.get(1)) * (percent / 100f);
-                Object result;
-                if (percent == 100) {
-                    result = chain.proceed();
-                } else {
-                    Object[] changed = args.toArray();
-                    changed[1] = preferredPx;
-                    result = chain.proceed(changed);
-                }
-                if (fitCandidates && Float.isFinite(preferredPx) && preferredPx > 0f) {
-                    View view = item.findViewById(candidateLabelId);
-                    if (view instanceof TextView label && label.getParent() instanceof ViewGroup content
-                            && content.getParent() == item) {
-                        new CandidateFit(item, label, content, preferredPx);
-                    }
-                }
-                return result;
+                if (!supportsWidths(item.getContext())) return chain.proceed();
+                int percent = preferredPercent();
+                if (percent == 100) return chain.proceed();
+                Object[] changed = args.toArray();
+                changed[1] = ((Float) changed[1]) * (percent / 100f);
+                return chain.proceed(changed);
             });
+            CandidateWidths.install(this, loader, holder, listener);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             Log.w("GridFont", "Unsupported WeType build or framework", e);
         }
     }
 
-    private static int candidateLabelId(ClassLoader loader) {
+    int preferredPercent() {
         try {
-            Class<?> ids = Class.forName("com.tencent.protocol.plugin.hld.s", false, loader);
-            return ids.getDeclaredField("s6_grid_key_text").getInt(null);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            return View.NO_ID;
+            return clamp(getRemotePreferences(GROUP).getInt(KEY, DEFAULT));
+        } catch (RuntimeException e) {
+            return 100;
+        }
+    }
+
+    static boolean supportsWidths(Context context) {
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(TARGET, 0);
+            return info.versionCode == TARGET_VERSION
+                    && ("4.0.1".equals(info.versionName) || "4.0.1.59201".equals(info.versionName));
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
         }
     }
 }
