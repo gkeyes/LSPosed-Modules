@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -29,16 +31,17 @@ jobs:
         with:
           gradle-version: current
 
-      - name: Gradle version
-        run: gradle --version
-        working-directory: modules/ticktick-local-pro
-
       - name: Assemble (debug)
         id: build
         working-directory: modules/ticktick-local-pro
         run: |
           set -o pipefail
           gradle assembleDebug --stacktrace 2>&1 | tee /tmp/build.log
+          gradle --version 2>&1 | tee /tmp/gradle-version.log
+
+      - name: Capture gradle version
+        if: always()
+        run: gradle --version 2>&1 | grep -E '^Gradle ' | head -1 > /tmp/gv.txt || true
 
       - name: Upload APK
         if: success()
@@ -52,7 +55,8 @@ jobs:
         if: always()
         run: |
           if [ "${{ job.status }}" = "success" ]; then result="success"; else result="failure"; fi
-          gv=$(gradle --version 2>/dev/null | grep -E '^Gradle ' | head -1)
+          gv=$(cat /tmp/gv.txt 2>/dev/null | tr -d '\n')
+          if [ -z "$gv" ]; then gv="unknown"; fi
           block=$(sed -n '/What went wrong/,/Try:/p' /tmp/build.log 2>/dev/null | tr '\n' '~' | tr -d '"' | cut -c1-900)
           if [ -z "$block" ]; then
             block=$(tail -40 /tmp/build.log 2>/dev/null | tr '\n' '~' | tr -d '"' | cut -c1-900)
@@ -65,4 +69,9 @@ jobs:
           git add ticktick-build-status.json
           short=$(echo "$block" | cut -c1-110)
           git commit -m "chore(ticktick-local-pro): build=${result} ${gv} ${short} [skip ci]" || true
-          git push || true
+          for i in 1 2 3 4; do
+            git fetch origin main --depth=1 || true
+            git rebase origin/main || git rebase --abort || true
+            if git push origin HEAD:main; then echo pushed; break; fi
+            sleep 5
+          done
