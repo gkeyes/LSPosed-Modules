@@ -79,12 +79,12 @@ public final class Settings extends Activity implements XposedServiceHelper.OnSe
         apply.setOnClickListener(v -> save(slider.getProgress() + 80));
         column.addView(apply);
         topNumberPad = new Switch(this);
-        topNumberPad.setText("顶部候选栏＋右侧数字键盘");
+        topNumberPad.setText("顶部候选栏＋侧边数字键盘");
         topNumberPad.setEnabled(false);
         topNumberPad.setPadding(0, p, 0, p / 2);
         topNumberPad.setOnClickListener(v -> saveKeyboardLayout());
         column.addView(topNumberPad);
-        text(column).setText("适用于双栏九宫格。修改后需要完全停止微信输入法，再重新唤出。");
+        text(column).setText("适用于双栏九宫格。用键盘工具栏的左右切换按钮交换九宫格和数字区。开关修改后需要重启微信输入法。");
         current = this;
         if (!registered) {
             registered = true;

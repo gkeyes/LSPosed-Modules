@@ -24,6 +24,7 @@ import java.util.Arrays;
 final class NumberPad {
     private static final String HLD = "com.tencent.wetype.plugin.hld.";
     private static final int NATIVE_KEYBOARD_LEFT = 1;
+    private static final int NATIVE_KEYBOARD_RIGHT = 2;
     private static final String DELETE_KEY = "⌫";
     private static final String[] LABELS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", DELETE_KEY};
     private static final int[] PRESSED = {android.R.attr.state_pressed};
@@ -31,7 +32,7 @@ final class NumberPad {
 
     private final Entry module;
     private final Class<?> chineseT9;
-    private final Method keyboardType, keyboardTypeValue, splitType, getKeyboardGravity;
+    private final Method keyboardType, keyboardTypeValue, splitType, preferLeft, getKeyboardGravity;
     private final Field sideMode;
     private final Method getPanel, getContent, alignPanel;
     private final Field keyboardModel;
@@ -41,7 +42,6 @@ final class NumberPad {
     private final Method keyPress, functionKey, pendingEmpty;
     private final Constructor<?> textKey, deleteKey;
     private final NumberPadStyle style;
-    private final ThreadLocal<Boolean> leftLayout = new ThreadLocal<>();
     private boolean ready;
 
     static boolean isActive() {
@@ -64,6 +64,7 @@ final class NumberPad {
         Class<?> sidePreference = type(loader, "utils.E0");
         sideMode = sidePreference.getField("a");
         splitType = sidePreference.getMethod("b", int.class);
+        preferLeft = sidePreference.getMethod("c");
         Class<?> controller = type(loader, "alternativet9.a");
         alignPanel = controller.getMethod("e", selfDrawing, Class.forName("wc.a", false, loader));
         getPanel = controller.getMethod("i");
@@ -94,22 +95,19 @@ final class NumberPad {
     }
 
     private void installHooks(ClassLoader loader) throws ReflectiveOperationException {
-        Method leftPreference = type(loader, "utils.E0").getMethod("c");
         Method configure = type(loader, "keyboard.selfdraw.o")
                 .getDeclaredMethod("Q1", getGravity.getDeclaringClass());
         Method attachPanel = getPanel.getDeclaringClass().getMethod("a", ViewGroup.class,
                 Class.forName("wa.f", false, loader));
         Method panelTouch = getPanel.getReturnType().getMethod("dispatchTouchEvent", MotionEvent.class);
-        module.deoptimize(alignPanel);
-        module.hook(leftPreference).intercept(chain ->
-                ready && Boolean.TRUE.equals(leftLayout.get()) ? true : chain.proceed());
         module.hook(configure).intercept(chain -> {
             if (!applies(chain.getThisObject())) return chain.proceed();
             Object config = chain.getArg(0);
             Integer previous;
             try {
                 previous = (Integer) getGravity.invoke(config);
-                setGravity.invoke(config, NATIVE_KEYBOARD_LEFT);
+                boolean keyboardOnLeft = (boolean) preferLeft.invoke(sideMode.get(null));
+                setGravity.invoke(config, keyboardOnLeft ? NATIVE_KEYBOARD_LEFT : NATIVE_KEYBOARD_RIGHT);
             } catch (ReflectiveOperationException | RuntimeException e) {
                 return chain.proceed();
             }
@@ -129,15 +127,7 @@ final class NumberPad {
                 clearBinding();
                 return chain.proceed();
             }
-            Boolean previous = leftLayout.get();
-            leftLayout.set(true);
-            Object result;
-            try {
-                result = chain.proceed();
-            } finally {
-                if (previous == null) leftLayout.remove();
-                else leftLayout.set(previous);
-            }
+            Object result = chain.proceed();
             mount(chain.getThisObject(), (View) keyboard);
             return result;
         });
@@ -188,16 +178,20 @@ final class NumberPad {
         try {
             ViewGroup panel = (ViewGroup) getPanel.invoke(controller);
             if (!(panel.getLayoutParams() instanceof FrameLayout.LayoutParams params)
-                    || (Gravity.getAbsoluteGravity(params.gravity, panel.getLayoutDirection())
-                    & Gravity.HORIZONTAL_GRAVITY_MASK) != Gravity.RIGHT
-                    || (int) getKeyboardGravity.invoke(keyboard) != NATIVE_KEYBOARD_LEFT
                     || panel.getParent() == null) return;
+            int panelSide = Gravity.getAbsoluteGravity(params.gravity, panel.getLayoutDirection())
+                    & Gravity.HORIZONTAL_GRAVITY_MASK;
+            int keyboardSide = (int) getKeyboardGravity.invoke(keyboard);
+            boolean padOnRight = panelSide == Gravity.RIGHT;
+            if (!(padOnRight && keyboardSide == NATIVE_KEYBOARD_LEFT)
+                    && !(panelSide == Gravity.LEFT && keyboardSide == NATIVE_KEYBOARD_RIGHT)) return;
             Binding previous = active.get();
-            if (previous != null && previous.panel == panel && previous.keyboard == keyboard) return;
+            if (previous != null && previous.panel == panel && previous.keyboard == keyboard
+                    && previous.keys.padOnRight == padOnRight) return;
             clearBinding();
             View content = (View) getContent.invoke(panel);
             if (content.getParent() != panel) return;
-            Binding binding = new Binding(panel, content, keyboard);
+            Binding binding = new Binding(panel, content, keyboard, padOnRight);
             FrameLayout.LayoutParams size = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             // The native candidate pane reserves vertical padding for its own frame and shadow.
@@ -251,13 +245,13 @@ final class NumberPad {
         final boolean savedClipToPadding;
         ViewTreeObserver observer;
 
-        Binding(ViewGroup panel, View content, View keyboard) {
+        Binding(ViewGroup panel, View content, View keyboard, boolean padOnRight) {
             this.panel = panel;
             this.content = content;
             this.keyboard = keyboard;
             savedVisibility = content.getVisibility();
             savedClipToPadding = panel.getClipToPadding();
-            keys = new PadGrid(this);
+            keys = new PadGrid(this, padOnRight);
         }
 
         boolean visible() {
@@ -305,17 +299,19 @@ final class NumberPad {
 
     private final class PadGrid extends ViewGroup {
         private final Binding binding;
-        private final int[] rows = new int[9];
-        private final int[] measuredRows = new int[9];
+        private final int[] rows = new int[NumberPadStyle.LAYOUT_SIZE];
+        private final int[] measuredRows = new int[NumberPadStyle.LAYOUT_SIZE];
         private final int[] keyboardPosition = new int[2];
         private final int[] gridPosition = new int[2];
         private final int fallbackGap;
+        private final boolean padOnRight;
         private boolean nativeRows;
         private NumberPadStyle.Skin skin;
 
-        PadGrid(Binding binding) {
+        PadGrid(Binding binding, boolean padOnRight) {
             super(binding.panel.getContext());
             this.binding = binding;
+            this.padOnRight = padOnRight;
             setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             fallbackGap = Math.max(1, Math.round(getResources().getDisplayMetrics().density * 4));
             Typeface typeface;
@@ -389,8 +385,10 @@ final class NumberPad {
         }
 
         private void placeKeys(int width, int height, boolean measure) {
-            int columnGap = Math.min(width / 4, nativeRows ? rows[8] : fallbackGap);
-            int usableWidth = width - 2 * columnGap;
+            int columnGap = Math.min(width / 4, nativeRows ? rows[NumberPadStyle.COLUMN_GAP] : fallbackGap);
+            int maxKeyWidth = (width - 2 * columnGap) / 3;
+            int keyWidth = Math.min(maxKeyWidth, nativeRows ? rows[NumberPadStyle.KEY_WIDTH] : width / 5);
+            int firstKeyLeft = padOnRight ? width - 3 * keyWidth - 2 * columnGap : 0;
             int start = Math.min(height, binding.panel.getPaddingTop());
             int end = Math.max(start, height - binding.panel.getPaddingBottom());
             int rowGap = Math.min(fallbackGap, (end - start) / 8);
@@ -400,8 +398,8 @@ final class NumberPad {
                 int top = exact ? rows[row * 2] : start + row * rowGap + usableHeight * row / 4;
                 int bottom = exact ? rows[row * 2 + 1] : start + row * rowGap + usableHeight * (row + 1) / 4;
                 for (int col = 0; col < 3; col++) {
-                    int left = col * columnGap + usableWidth * col / 3;
-                    int right = col * columnGap + usableWidth * (col + 1) / 3;
+                    int left = firstKeyLeft + col * (keyWidth + columnGap);
+                    int right = left + keyWidth;
                     View key = getChildAt(row * 3 + col);
                     if (measure) {
                         key.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY),

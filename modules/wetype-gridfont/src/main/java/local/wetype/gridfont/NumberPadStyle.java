@@ -16,6 +16,10 @@ import java.lang.reflect.Method;
 /** Resolved key appearance and position from the WeType 4.0.1 self-drawn keyboard. */
 final class NumberPadStyle {
     private static final String[] ROW_KEYS = {"S1_key_2", "S1_key_5", "S1_key_8", "num"};
+    static final int COLUMN_GAP = ROW_KEYS.length * 2;
+    static final int KEY_WIDTH = COLUMN_GAP + 1;
+    static final int LAYOUT_SIZE = KEY_WIDTH + 1;
+
     private final Method findKey, drawRect;
     private final Method fill, corner, border, pressedOverlay, shadow, shadowHeight, textSize;
     private final Field textColor, pressedTextColor;
@@ -45,7 +49,7 @@ final class NumberPadStyle {
         return key == null ? null : (Rect) drawRect.invoke(key);
     }
 
-    // [row top, row bottom] for each row, then the gap between columns.
+    // [row top, row bottom] for each row, followed by the native column gap and key width.
     boolean readRows(View keyboard, int offset, int height, int[] result) {
         try {
             int previousBottom = 0;
@@ -62,7 +66,8 @@ final class NumberPadStyle {
             Rect left = bounds(key(keyboard, ROW_KEYS[0]));
             Rect right = bounds(key(keyboard, "S1_key_3"));
             if (left == null || right == null || right.isEmpty()) return false;
-            result[8] = Math.max(0, right.left - left.right);
+            result[COLUMN_GAP] = Math.max(0, right.left - left.right);
+            result[KEY_WIDTH] = left.width();
             return true;
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;
