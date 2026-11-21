@@ -1,6 +1,5 @@
 package local.wetype.gridfont;
 
-import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.os.Handler;
@@ -165,9 +164,9 @@ final class NumberPad {
     private boolean applies(Object keyboard) {
         if (!ready || !chineseT9.isInstance(keyboard)) return false;
         try {
-            Context context = ((View) keyboard).getContext();
-            return context.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_LTR
-                    && Entry.supportsVersion(context)
+            View keyboardView = (View) keyboard;
+            return keyboardView.getLayoutDirection() == View.LAYOUT_DIRECTION_LTR
+                    && Entry.supportsVersion(keyboardView.getContext())
                     && (boolean) splitType.invoke(sideMode.get(null), keyboardTypeValue.invoke(keyboardType.invoke(keyboard)));
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;
