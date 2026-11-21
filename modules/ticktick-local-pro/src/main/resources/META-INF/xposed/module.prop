@@ -1,0 +1,9 @@
+id=ticktick-local-pro
+name=TickTick Local Pro
+version=1.0
+versionCode=1
+author=gkeyes
+description=cn.ticktick.task 本地 Pro 解锁（不改官方签名）
+minApiVersion=102
+targetApiVersion=102
+staticScope=true
