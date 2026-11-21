@@ -20,7 +20,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 
-/** Optional split Chinese T9 layout using WeType's own geometry and key dispatcher. */
+/** Split Chinese T9 layout using WeType's own geometry and key dispatcher. */
 final class NumberPad {
     private static final String HLD = "com.tencent.wetype.plugin.hld.";
     private static final int NATIVE_KEYBOARD_LEFT = 1;
@@ -139,7 +139,7 @@ final class NumberPad {
                 if (keyboard == null) keyboard = currentKeyboard.invoke(keyboardState);
                 if (applies(keyboard)) alignPanel.invoke(chain.getThisObject(), keyboard, null);
             } catch (ReflectiveOperationException | RuntimeException e) {
-                Log.w("GridFont", "Could not place WeType number pad", e);
+                Log.w("WeTypeSplit", "Could not place WeType number pad", e);
             }
             return result;
         });
@@ -167,7 +167,7 @@ final class NumberPad {
         try {
             Context context = ((View) keyboard).getContext();
             return context.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_LTR
-                    && Entry.supportsWidths(context) && module.topNumberPadEnabled()
+                    && Entry.supportsVersion(context)
                     && (boolean) splitType.invoke(sideMode.get(null), keyboardTypeValue.invoke(keyboardType.invoke(keyboard)));
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;
@@ -208,7 +208,7 @@ final class NumberPad {
             content.setVisibility(View.INVISIBLE);
             active = new WeakReference<>(binding);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Log.w("GridFont", "Could not mount WeType number pad", e);
+            Log.w("WeTypeSplit", "Could not mount WeType number pad", e);
         }
     }
 
@@ -228,7 +228,7 @@ final class NumberPad {
                 keyPress.invoke(nativeDispatcher, textKey.newInstance(label));
             }
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Log.w("GridFont", "WeType number pad key failed", e);
+            Log.w("WeTypeSplit", "WeType number pad key failed", e);
         }
     }
 
@@ -255,8 +255,7 @@ final class NumberPad {
         }
 
         boolean visible() {
-            if (!keys.isAttachedToWindow() || !keys.isShown() || !keyboard.isShown()
-                    || !module.topNumberPadEnabled()) return false;
+            if (!keys.isAttachedToWindow() || !keys.isShown() || !keyboard.isShown()) return false;
             try {
                 Object model = keyboardModel.get(null);
                 Object selected = overlayKeyboard.invoke(model);

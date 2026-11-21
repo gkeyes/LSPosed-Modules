@@ -89,7 +89,12 @@ jobs:
           name = '{http://schemas.android.com/apk/res/android}name'
           categories = {item.get(name) for item in root.iter('category')}
           assert 'android.intent.category.LAUNCHER' not in categories
-          assert 'de.robv.android.xposed.category.MODULE_SETTINGS' in categories
+          has_settings = 'de.robv.android.xposed.category.MODULE_SETTINGS' in categories
+          if root.get('package') == 'local.wetype.gridfont':
+              assert not has_settings
+              assert not any(item.tag in ('activity', 'activity-alias') for item in root.iter())
+          else:
+              assert has_settings
           PY
       - name: Sign and verify APK
         if: github.event_name == 'workflow_dispatch'

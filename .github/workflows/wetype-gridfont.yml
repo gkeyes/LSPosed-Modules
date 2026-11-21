@@ -1,4 +1,4 @@
-name: WeType Grid Font API 102
+name: WeType Split Keyboard API 102
 on:
   workflow_dispatch:
   push:
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: WeTypeGridFont-2.0-api102-debug
+          name: wetype-split-keyboard-debug
           path: modules/wetype-gridfont/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   report:

@@ -1,1 +1,4 @@
-<resources><string name="module_description">缩放微信输入法 4.0.1 双栏九宫格左侧候选词字号</string></resources>
+<resources>
+    <string name="module_name">微信输入法·双栏数字键盘</string>
+    <string name="module_description">微信输入法双栏九宫格使用顶部候选栏和侧边数字键盘，支持左右换边。</string>
+</resources>
