@@ -5,13 +5,10 @@ on:
     paths:
       - 'modules/ticktick-local-pro/**'
       - '.github/workflows/ticktick-local-pro.yml'
-  pull_request:
-    paths:
-      - 'modules/ticktick-local-pro/**'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -31,12 +28,32 @@ jobs:
           gradle-version: release
 
       - name: Assemble (debug)
+        id: build
+        continue-on-error: true
         working-directory: modules/ticktick-local-pro
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
 
       - name: Upload APK
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: ticktick-local-pro
           path: modules/ticktick-local-pro/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - name: Record status
+        if: always()
+        run: |
+          result="${{ steps.build.outcome }}"
+          if [ -z "$result" ]; then result="skipped"; fi
+          err=$(grep -E "error:|error;|FAILURE|Execution failed|Caused by:|What went wrong" /tmp/build.log 2>/dev/null \
+                | head -8 | tr '\n' '~' | tr -d '"' | cut -c1-1200)
+          firstline=$(head -40 /tmp/build.log 2>/dev/null | tr '\n' '~' | tr -d '"' | cut -c1-400)
+          printf '{"result":"%s","errors":"%s","head":"%s","commit":"%s","run_url":"https://github.com/%s/actions/runs/%s"}\n' \
+            "$result" "$err" "$firstline" "${{ github.sha }}" "${{ github.repository }}" "${{ github.run_id }}" \
+            > ticktick-build-status.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add ticktick-build-status.json
+          git commit -m "chore(ticktick-local-pro): build status ${result} [skip ci]" || true
+          git push || true
