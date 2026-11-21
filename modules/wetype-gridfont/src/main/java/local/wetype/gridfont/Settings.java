@@ -47,7 +47,7 @@ public final class Settings extends Activity implements XposedServiceHelper.OnSe
         column.setPadding(p, p, p, p);
         scroll.addView(column);
         setContentView(scroll);
-        text(column).setText("微信输入法 4.0.1 · 双栏九宫格（横竖屏通用）\n\n候选词缩放");
+        text(column).setText("微信输入法 4.0.1 · 双栏九宫格（横竖屏通用）\n\n候选词基础字号");
         number = text(column);
         number.setTextSize(28);
         slider = new SeekBar(this);
@@ -113,7 +113,7 @@ public final class Settings extends Activity implements XposedServiceHelper.OnSe
             slider.setProgress(percent - 80);
             render(percent);
             slider.setEnabled(true);
-            status.setText("100% 为原字号。预览仅展示比例。松手自动保存，也可点下方按钮保存。");
+            status.setText("100% 为原字号。双栏候选区的长词会按格子宽度自动缩小。预览仅展示基础字号，松手自动保存。");
         } catch (RuntimeException e) {
             remote = null;
             slider.setEnabled(false);
