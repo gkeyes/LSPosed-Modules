@@ -6,8 +6,8 @@ android {
         applicationId 'local.wetype.gridfont'
         minSdk 26
         targetSdk 32
-        versionCode 6
-        versionName '2.3-api102'
+        versionCode 7
+        versionName '2.4-api102'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

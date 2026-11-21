@@ -2,29 +2,31 @@ package local.wetype.gridfont;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 
 /** Optional split Chinese T9 layout using WeType's own geometry and key dispatcher. */
 final class NumberPad {
     private static final String HLD = "com.tencent.wetype.plugin.hld.";
     private static final int NATIVE_KEYBOARD_LEFT = 1;
     private static final String DELETE_KEY = "⌫";
+    private static final String[] LABELS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", DELETE_KEY};
+    private static final int[] PRESSED = {android.R.attr.state_pressed};
     private static WeakReference<Binding> active = new WeakReference<>(null);
 
     private final Entry module;
@@ -38,8 +40,7 @@ final class NumberPad {
     private final Field dispatcher, inputModel, lastDeleteStatus;
     private final Method keyPress, functionKey, pendingEmpty;
     private final Constructor<?> textKey, deleteKey;
-    private final Method getColor;
-    private final int keyBackground, keyForeground;
+    private final NumberPadStyle style;
     private final ThreadLocal<Boolean> leftLayout = new ThreadLocal<>();
     private boolean ready;
 
@@ -89,10 +90,7 @@ final class NumberPad {
         deleteKey = deleteParams.getConstructor(int.class, int.class, deleteStatus);
         lastDeleteStatus = deleteStatus.getField("c");
         functionKey = keyDispatcher.getMethod("O", int.class, Object.class);
-        Class<?> color = type(loader, "o");
-        getColor = type(loader, "utils.q1").getMethod("m", Context.class, int.class);
-        keyBackground = color.getField("ime_color_btn_white_bg").getInt(null);
-        keyForeground = color.getField("ime_color_btn_white_text").getInt(null);
+        style = new NumberPadStyle(selfDrawing);
     }
 
     private void installHooks(ClassLoader loader) throws ReflectiveOperationException {
@@ -200,8 +198,16 @@ final class NumberPad {
             View content = (View) getContent.invoke(panel);
             if (content.getParent() != panel) return;
             Binding binding = new Binding(panel, content, keyboard);
-            panel.addView(binding.keys, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            FrameLayout.LayoutParams size = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            // The native candidate pane reserves vertical padding for its own frame and shadow.
+            // Let the number pad reach the first and last native key edges.
+            size.topMargin = -panel.getPaddingTop();
+            size.bottomMargin = -panel.getPaddingBottom();
+            panel.setClipToPadding(false);
+            panel.addView(binding.keys, size);
+            binding.observer = panel.getViewTreeObserver();
+            binding.observer.addOnPreDrawListener(binding);
             panel.addOnAttachStateChangeListener(binding);
             keyboard.addOnAttachStateChangeListener(binding);
             panel.addOnLayoutChangeListener(binding);
@@ -215,50 +221,6 @@ final class NumberPad {
     private static void clearBinding() {
         Binding binding = active.get();
         if (binding != null) binding.remove();
-    }
-
-    private LinearLayout createKeys(Binding binding) {
-        Context context = binding.panel.getContext();
-        boolean dark = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        int background = color(context, keyBackground, dark ? 0xff303236 : 0xfff7f8f8);
-        int foreground = color(context, keyForeground, dark ? 0xfff2f2f2 : 0xff212427);
-        float density = context.getResources().getDisplayMetrics().density;
-        int gap = Math.max(1, Math.round(density * 2));
-        LinearLayout grid = new LinearLayout(context);
-        grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        grid.setPadding(gap, gap, gap, gap);
-        String[] labels = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", DELETE_KEY};
-        for (int row = 0; row < 4; row++) {
-            LinearLayout line = new LinearLayout(context);
-            grid.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-            for (int col = 0; col < 3; col++) {
-                String label = labels[row * 3 + col];
-                Button button = new Button(context);
-                button.setText(label);
-                button.setContentDescription(DELETE_KEY.equals(label) ? "退格" : ".".equals(label) ? "小数点" : label);
-                button.setTextColor(foreground);
-                button.setTextSize(18);
-                button.setMinHeight(0);
-                button.setMinimumHeight(0);
-                button.setMinWidth(0);
-                button.setMinimumWidth(0);
-                button.setPadding(0, 0, 0, 0);
-                button.setFocusable(false);
-                GradientDrawable shape = new GradientDrawable();
-                shape.setColor(background);
-                shape.setCornerRadius(8 * density);
-                button.setBackground(new RippleDrawable(ColorStateList.valueOf(
-                        (foreground & 0x00ffffff) | 0x20000000), shape, null));
-                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.MATCH_PARENT, 1);
-                size.setMargins(gap, gap, gap, gap);
-                line.addView(button, size);
-                button.setOnClickListener(view -> send(binding, label));
-            }
-        }
-        return grid;
     }
 
     private void send(Binding binding, String label) {
@@ -276,30 +238,26 @@ final class NumberPad {
         }
     }
 
-    private int color(Context context, int id, int fallback) {
-        try {
-            return (int) getColor.invoke(null, context, id);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return fallback;
-        }
-    }
-
     private static Class<?> type(ClassLoader loader, String name) throws ClassNotFoundException {
         return Class.forName(HLD + name, false, loader);
     }
 
-    private final class Binding implements View.OnAttachStateChangeListener, View.OnLayoutChangeListener {
+    private final class Binding implements View.OnAttachStateChangeListener, View.OnLayoutChangeListener,
+            ViewTreeObserver.OnPreDrawListener {
         final ViewGroup panel;
         final View content, keyboard;
-        final LinearLayout keys;
+        final PadGrid keys;
         final int savedVisibility;
+        final boolean savedClipToPadding;
+        ViewTreeObserver observer;
 
         Binding(ViewGroup panel, View content, View keyboard) {
             this.panel = panel;
             this.content = content;
             this.keyboard = keyboard;
             savedVisibility = content.getVisibility();
-            keys = createKeys(this);
+            savedClipToPadding = panel.getClipToPadding();
+            keys = new PadGrid(this);
         }
 
         boolean visible() {
@@ -315,12 +273,21 @@ final class NumberPad {
         }
 
         void remove() {
-            if (active.get() == this) active.clear();
+            if (active.get() != this) return;
+            active.clear();
+            if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
+            else panel.getViewTreeObserver().removeOnPreDrawListener(this);
             panel.removeOnAttachStateChangeListener(this);
             keyboard.removeOnAttachStateChangeListener(this);
             panel.removeOnLayoutChangeListener(this);
             if (keys.getParent() == panel) panel.removeView(keys);
+            panel.setClipToPadding(savedClipToPadding);
             content.setVisibility(savedVisibility);
+        }
+
+        @Override public boolean onPreDraw() {
+            if (active.get() == this && keys.isShown() && keyboard.isShown()) keys.refresh();
+            return true;
         }
 
         @Override public void onViewAttachedToWindow(View v) {}
@@ -333,6 +300,117 @@ final class NumberPad {
         @Override public void onLayoutChange(View v, int l, int t, int r, int b,
                 int oldL, int oldT, int oldR, int oldB) {
             if (!applies(keyboard)) remove();
+        }
+    }
+
+    private final class PadGrid extends ViewGroup {
+        private final Binding binding;
+        private final int[] rows = new int[9];
+        private final int[] measuredRows = new int[9];
+        private final int[] keyboardPosition = new int[2];
+        private final int[] gridPosition = new int[2];
+        private final int fallbackGap;
+        private boolean nativeRows;
+        private NumberPadStyle.Skin skin;
+
+        PadGrid(Binding binding) {
+            super(binding.panel.getContext());
+            this.binding = binding;
+            setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            fallbackGap = Math.max(1, Math.round(getResources().getDisplayMetrics().density * 4));
+            Typeface typeface;
+            try {
+                typeface = Typeface.createFromAsset(binding.keyboard.getContext().getAssets(), "fonts/WE-Regular.ttf");
+            } catch (RuntimeException e) {
+                typeface = Typeface.DEFAULT;
+            }
+            for (String label : LABELS) {
+                Button key = new Button(getContext(), null, 0);
+                key.setText(label);
+                key.setContentDescription(DELETE_KEY.equals(label) ? "退格" : ".".equals(label) ? "小数点" : label);
+                key.setGravity(Gravity.CENTER);
+                key.setTypeface(typeface);
+                key.setIncludeFontPadding(false);
+                key.setStateListAnimator(null);
+                key.setElevation(0);
+                key.setTranslationZ(0);
+                key.setBackgroundTintList(null);
+                key.setPadding(0, 0, 0, 0);
+                key.setFocusable(false);
+                key.setOnClickListener(view -> send(binding, label));
+                addView(key, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            }
+            applySkin(NumberPadStyle.Skin.fallback(getContext()));
+        }
+
+        private void applySkin(NumberPadStyle.Skin value) {
+            if (value == null || value.equals(skin)) return;
+            skin = value;
+            ColorStateList colors = new ColorStateList(new int[][]{PRESSED, new int[0]},
+                    new int[]{skin.pressedTextColor(), skin.textColor()});
+            for (int i = 0; i < getChildCount(); i++) {
+                Button key = (Button) getChildAt(i);
+                key.setTextSize(TypedValue.COMPLEX_UNIT_PX, skin.textSize());
+                key.setTextColor(colors);
+                key.setBackground(new NumberPadStyle.KeyBackground(skin));
+            }
+        }
+
+        void refresh() {
+            FrameLayout.LayoutParams size = (FrameLayout.LayoutParams) getLayoutParams();
+            int topMargin = -binding.panel.getPaddingTop();
+            int bottomMargin = -binding.panel.getPaddingBottom();
+            if (size.topMargin != topMargin || size.bottomMargin != bottomMargin) {
+                size.topMargin = topMargin;
+                size.bottomMargin = bottomMargin;
+                setLayoutParams(size);
+            }
+            binding.keyboard.getLocationInWindow(keyboardPosition);
+            getLocationInWindow(gridPosition);
+            boolean valid = style.readRows(binding.keyboard, keyboardPosition[1] - gridPosition[1],
+                    getHeight(), measuredRows);
+            if (valid != nativeRows || (valid && !Arrays.equals(rows, measuredRows))) {
+                nativeRows = valid;
+                if (valid) System.arraycopy(measuredRows, 0, rows, 0, rows.length);
+                requestLayout();
+            }
+            applySkin(style.readSkin(binding.keyboard));
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            int height = MeasureSpec.getSize(heightSpec);
+            setMeasuredDimension(width, height);
+            placeKeys(width, height, true);
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            placeKeys(right - left, bottom - top, false);
+        }
+
+        private void placeKeys(int width, int height, boolean measure) {
+            int columnGap = Math.min(width / 4, nativeRows ? rows[8] : fallbackGap);
+            int usableWidth = width - 2 * columnGap;
+            int start = Math.min(height, binding.panel.getPaddingTop());
+            int end = Math.max(start, height - binding.panel.getPaddingBottom());
+            int rowGap = Math.min(fallbackGap, (end - start) / 8);
+            int usableHeight = end - start - 3 * rowGap;
+            boolean exact = nativeRows && rows[7] <= height;
+            for (int row = 0; row < 4; row++) {
+                int top = exact ? rows[row * 2] : start + row * rowGap + usableHeight * row / 4;
+                int bottom = exact ? rows[row * 2 + 1] : start + row * rowGap + usableHeight * (row + 1) / 4;
+                for (int col = 0; col < 3; col++) {
+                    int left = col * columnGap + usableWidth * col / 3;
+                    int right = col * columnGap + usableWidth * (col + 1) / 3;
+                    View key = getChildAt(row * 3 + col);
+                    if (measure) {
+                        key.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY));
+                    } else {
+                        key.layout(left, top, right, bottom);
+                    }
+                }
+            }
         }
     }
 }
