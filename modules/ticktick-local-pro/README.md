@@ -7,6 +7,24 @@
 - 原理：Pro 判定集中在 `com.ticktick.task.data.User#isPro()`，改这一处即可覆盖 150+ 调用点
 - 详细逆向：见 [`docs/REVERSE-ENGINEERING.md`](docs/REVERSE-ENGINEERING.md)
 
+构建状态：CI 已验证 **compileDebugJavaWithJavac 通过**（Gradle 9.9.2 / AGP 9.2.1 / JDK 21）。
+真机行为尚未验证。
+
+## 构建
+
+```
+.github/workflows/ticktick-local-pro.yml  →  JDK21 + android-37 SDK + Gradle(current)
+        ↓
+modules/ticktick-local-pro  →  gradle assembleDebug  →  artifact: ticktick-local-pro
+```
+
+构建结果会回写到根目录 `ticktick-build-status.json`，同时把结论写进 commit message（便于无 UI 环境自检）。
+
+**两个坑（已踩过）：**
+1. `AndroidManifest.xml` **不能写 `<uses-sdk>`** —— AGP 9 会在 `processDebugMainManifest` 阶段报错；
+   minSdk/targetSdk 只在 `build.gradle` 的 `defaultConfig` 里给。
+2. CI 里抓 gradle 退出码要 `set -o pipefail`，否则 `gradle … | tee log` 会把失败吞成 success。
+
 ## ⚠️ 三个必须遵守的约束
 
 ### 1. 不能把 `isPro()` 写成恒 `true`
@@ -24,13 +42,11 @@ if (new SignUserInfo().isPro()) return true; // (C)
 正确写法（复刻官方逻辑 + 真实账号兜底）：
 
 ```java
-int proType = (int) invoke(self, "getProType");
-boolean team  = (boolean) invoke(self, "isActiveTeamUser");
-boolean local = (boolean) invoke(self, "isLocalMode");
-return proType == 1 || team || !local;
+int proType = (int) refGetProType.invoke(self);
+boolean team  = Boolean.TRUE.equals(refIsActiveTeamUser.invoke(self));
+boolean local = Boolean.TRUE.equals(refIsLocalMode.invoke(self));
+return proType == 1 || team || !local;     // 空对象(accountType=4) → false
 ```
-
-`new User()` 的 `accountType == 4` → `isLocalMode()==true` → 返回 false，不会命中。
 
 ### 2. 不能 hook `getProType()` / `isActiveTeamUser()` / `SignUserInfo.isPro()`
 这三个是反盗版探测的输入，改了就命中 (B)(C)。必须保持官方原样。
@@ -71,8 +87,9 @@ return proType == 1 || team || !local;
 - 若服务端已把**账号**标为盗版并吊销 token，任何本地手段均无效。
 - 混淆名（`hc.a` / `d9.a`）随版本变化，升级需重新定位，见文档第八节。
 
-## 待补齐
+## 待办
 
-- [ ] `settings.gradle` / `gradle.properties` 未随本提交提供（按 haptic-gate 的既有约定补齐）
-- [ ] CI workflow（`.github/workflows/ticktick-local-pro.yml`）未创建
-- [ ] 未在真机验证（构建后需实测：不掉登录 / 任务能同步 / Pro 项可用）
+- [x] `settings.gradle` / `gradle.properties`
+- [x] CI workflow（`.github/workflows/ticktick-local-pro.yml`）+ 构建状态回写
+- [x] 编译验证（compileDebugJavaWithJavac 通过）
+- [ ] 真机验证：不掉登录 / 任务能同步 / Pro 项可用
