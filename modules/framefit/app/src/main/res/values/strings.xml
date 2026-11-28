@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">画幅位置</string>
+    <string name="module_description">为小米宽折叠屏的「应用画幅切换」选择靠左、默认或靠右，不修改应用比例。2.0 按所选位置处理竖屏固定方向与全尺寸嵌入片段的普通应用；不强移主窗、不锁定旋转，没有录制或诊断功能。</string>
+</resources>
