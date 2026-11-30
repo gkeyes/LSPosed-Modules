@@ -45,7 +45,7 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
     private ViewTreeObserver tree;
     private SplitBoard.Keys actions;
     private volatile boolean revoked;
-    private boolean cleaned, hidOriginal;
+    private boolean cleaned, watching, hidOriginal;
 
     /** UI thread. A null route means no permission to install, not a disabled replacement panel. */
     static SlotBoard show(SlotBoard previous, View keyboard, FrameLayout slot, Rect[] rows, SplitBoard.Keys actions) {
@@ -115,6 +115,7 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
         if (!stage(false)) return false;
         makeButtons();
         pad.measure(exact(plan.w), exact(plan.h));
+        watching = true;
         keyboard.addOnAttachStateChangeListener(this);
         slot.addOnAttachStateChangeListener(this);
         original.addOnAttachStateChangeListener(this);
@@ -172,16 +173,27 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
         if (!slot.getLocalVisibleRect(tmp) || !tmp.contains(plan.x, plan.y, plan.x + plan.w, plan.y + plan.h)) return false;
         for (int i = 0; i < slot.getChildCount(); i++) {
             View other = slot.getChildAt(i);
-            if (other == original || other == pad) continue;
-            if (other instanceof Pad) return false; // includes one retired during an in-flight detach
-            if (other.getVisibility() == View.VISIBLE && other.getAlpha() > 0f) {
-                if (!measured(other) || !translationOnly(other)) return false;
-                other.getLocationInWindow(xy);
-                if (wx < xy[0] + other.getWidth() && wx + plan.w > xy[0]
-                        && wy < xy[1] + other.getHeight() && wy + plan.h > xy[1]) return false;
-            }
+            if (other != original && other != pad && (other instanceof Pad || mightCover(other, wx, wy))) return false;
+        }
+        // A later S1 layer can own touches even if getLocalVisibleRect() reports the entire pad.
+        // Consider only direct siblings; do not inspect listeners or descend into host controls.
+        int index = keyboard.indexOfChild(slot);
+        for (int i = 0; i < keyboard.getChildCount(); i++) {
+            View other = keyboard.getChildAt(i);
+            if (other != slot && (other.getZ() > slot.getZ() || (other.getZ() == slot.getZ() && i > index))
+                    && mightCover(other, wx, wy)) return false;
         }
         return true;
+    }
+
+    private boolean mightCover(View other, int wx, int wy) {
+        if (other.getVisibility() != View.VISIBLE) return false;
+        // Alpha zero is not a touch exclusion. Unknown transformed bounds are not proof of clearance.
+        if (!other.isAttachedToWindow() || !other.isLaidOut() || !translationOnly(other)) return true;
+        if (other.getWidth() <= 0 || other.getHeight() <= 0) return false;
+        other.getLocationInWindow(xy);
+        return wx < xy[0] + other.getWidth() && wx + plan.w > xy[0]
+                && wy < xy[1] + other.getHeight() && wy + plan.h > xy[1];
     }
 
     private static boolean translationOnly(View v) {
@@ -290,20 +302,28 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
         cleaned = true; actions = null;
         if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
         tree = null;
-        keyboard.removeOnAttachStateChangeListener(this); slot.removeOnAttachStateChangeListener(this);
-        original.removeOnAttachStateChangeListener(this); pad.removeOnAttachStateChangeListener(this);
+        if (watching) {
+            keyboard.removeOnAttachStateChangeListener(this); slot.removeOnAttachStateChangeListener(this);
+            original.removeOnAttachStateChangeListener(this); pad.removeOnAttachStateChangeListener(this);
+        }
         for (Button b : buttons) if (b != null) { b.setOnClickListener(null); b.setOnLongClickListener(null); }
         pad.setVisibility(View.INVISIBLE);
         try {
-            if (hidOriginal && original.getParent() == slot && original.getVisibility() == View.INVISIBLE)
+            if (hidOriginal && original.getParent() == slot && slot.getParent() == keyboard
+                    && original.getVisibility() == View.INVISIBLE)
                 original.setVisibility(View.VISIBLE); // compare-and-restore; never change a replacement or GONE panel
+        } catch (RuntimeException changedDuringRestore) {
+            // A synchronous visibility callback can throw after changing the hierarchy. Never write a second time.
         } finally {
             if (duringDetach) UI.post(this::unlink); else unlink(); // ViewGroup may be traversing its child array
         }
     }
 
     private void unlink() {
-        if (pad.getParent() instanceof ViewGroup parent) parent.removeView(pad); // only this exact owned object
+        if (pad.getParent() instanceof ViewGroup parent) {
+            try { parent.removeView(pad); } // only this exact owned object
+            catch (RuntimeException changedDuringRemoval) { /* no second removal against an unknown/new parent */ }
+        }
     }
 
     private static final class Plan {

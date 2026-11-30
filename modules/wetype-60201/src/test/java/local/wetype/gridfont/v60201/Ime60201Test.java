@@ -281,12 +281,27 @@ public class Ime60201Test {
         assertEquals(0, service.creates); assertEquals(0, service.starts); assertEquals(0, service.shows);
     }
 
+    @Test public void serviceStillMountsIfDrawingHookRegistrationFails() throws Throwable {
+        hooks.reject="onLayout";loadCurrent();Scene sc=ordinary();
+        assertFalse(hooks.registered(layoutMethod()));create(sc);frames();assertKeys(sc);sendKey(sc,"2",.5f);
+    }
+    @Test public void drawingStillMountsIfPartialServiceRegistrationRollsBack() throws Throwable {
+        hooks.reject="onWindowHidden";loadCurrent();Scene sc=new Scene(WIDTH,false,true);attach(sc,0);
+        assertFalse(hooks.registered(WxHldService.class.getDeclaredMethod("onCreateInputView")));
+        assertTrue(hooks.registered(layoutMethod()));open(sc);assertTrue(addedButtons(sc).isEmpty());
+        fireLayout(sc);frames();assertKeys(sc);sendKey(sc,"8",.5f);
+    }
+
     @Test public void invisibleCacheUsesSelectedIdentity() throws Throwable {
         loadCurrent(); Scene sc=ordinary(); s cache=new s(activity);
         sc.area.addView(cache,frame(0,0,0,0));host.modelSelection=sc.keyboard;
         android.animation.LayoutTransition still=new android.animation.LayoutTransition();sc.area.setLayoutTransition(still);
         open(sc);assertKeys(sc);sendKey(sc,"4",.5f);
+        assertSame(still,sc.area.getLayoutTransition());
+        assertTrue(still.isTransitionTypeEnabled(android.animation.LayoutTransition.APPEARING));
+        assertTrue(still.isTransitionTypeEnabled(android.animation.LayoutTransition.CHANGE_APPEARING));
         host.modelSelection=cache;frames();untouched(sc);
+        assertTrue(still.isTransitionTypeEnabled(android.animation.LayoutTransition.DISAPPEARING));
         sc.area.setLayoutTransition(null);
     }
     private com.tencent.wetype.plugin.hld.candidate.ImeCandidateView wideHeader(Scene sc){
@@ -295,6 +310,7 @@ public class Ime60201Test {
         var model=com.tencent.wetype.plugin.hld.model.N.a; model.top=top;model.selected=sc.keyboard;
         host.wideRows=true;
         top.gate=type->(Boolean)hooks.call(model.getClass().getDeclaredMethod("a2",int.class),model,type);
+        com.tencent.wetype.plugin.hld.utils.D0.a.widePredicate=top.gate;
         return top;
     }
     private View nativePanel(Scene sc,int width){
@@ -309,6 +325,11 @@ public class Ime60201Test {
         open(sc);assertKeys(sc);assertEquals(View.INVISIBLE,panel.getVisibility());
         top.w(new ArrayList<>(),0,false,false);assertTrue("S1 uses the host top presentation",top.rendered);
         top.w(new ArrayList<>(),6,false,false);assertFalse("S8 is never reclassified",top.rendered);
+        top.f(new ArrayList<>(),null,new ArrayList<>(),null);assertTrue(top.rendered);
+        top.h(Collections.emptyList(),null,false,null);assertTrue(top.rendered);
+        assertTrue("unrelated caller still sees the native value",com.tencent.wetype.plugin.hld.utils.D0.a.b(0));
+        var model=com.tencent.wetype.plugin.hld.model.N.a;model.selected=null;
+        top.w(new ArrayList<>(),0,false,false);assertFalse("wrong selected keyboard",top.rendered);model.selected=sc.keyboard;
         sendKey(sc,"7",.5f);longDot(sc);assertEquals(1,sc.keyboard.realignCount);
         callback("onFinishInputView",new Class<?>[]{boolean.class},false);
         assertEquals(View.VISIBLE,panel.getVisibility());assertTrue(addedButtons(sc).isEmpty());
@@ -685,6 +706,7 @@ public class Ime60201Test {
     private static final class HookTable {
         final Map<Method, List<XposedInterface.Hooker>> table = new HashMap<>();
         boolean detached;
+        String reject;
 
         boolean registered(Method m) { return !table.getOrDefault(m, Collections.emptyList()).isEmpty(); }
 
@@ -701,6 +723,7 @@ public class Ime60201Test {
             return proxy(XposedInterface.HookBuilder.class, (p, m, a) -> switch (m.getName()) {
                 case "setPriority", "setExceptionMode", "setId" -> p;
                 case "intercept" -> {
+                    if(target.getName().equals(reject))throw new IllegalStateException("synthetic registration rejection");
                     XposedInterface.Hooker hook = (XposedInterface.Hooker) a[0];
                     List<XposedInterface.Hooker> list = table.computeIfAbsent(target, k -> new ArrayList<>());
                     list.add(hook);

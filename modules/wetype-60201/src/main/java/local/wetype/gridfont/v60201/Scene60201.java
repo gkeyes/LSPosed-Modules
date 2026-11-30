@@ -58,8 +58,9 @@ final class Scene60201 {
     private void clear(){Canvas old=current;current=null;if(old!=null)old.close();}
     static boolean inside(View v,View root){for(View x=v;x!=null;){if(x==root)return true;ViewParent p=x.getParent();x=p instanceof View pv?pv:null;}return false;}
     // This predicate is used only by UI routing that has no text, candidate list or editor arguments.
+    boolean hasWideBoard(){return current!=null && current.slotBoard!=null;}
     boolean nativeBindingActive(){Canvas c=current;return c!=null && c.slotBoard!=null && c.activeForTop()
-            && c.choose()==c.keyboard && wide!=null && wide.owns(c.keyboard,c.root);}
+            && c.choose()==c.keyboard && !host.floating() && wide!=null && wide.owns(c.keyboard,c.root);}
     private final class Canvas implements View.OnAttachStateChangeListener,ViewTreeObserver.OnGlobalLayoutListener,ViewTreeObserver.OnPreDrawListener {
         final ViewGroup root;
         ViewTreeObserver tree;
@@ -67,6 +68,8 @@ final class Scene60201 {
         SplitBoard board;
         SlotBoard slotBoard;
         final Rect visibleBounds=new Rect();
+        SplitBoard.Keys actions;
+        long lastFullCheck;
         boolean dirty=true,retired;
         Canvas(ViewGroup g){root=g;}
         void begin(){root.addOnAttachStateChangeListener(this);arm();}
@@ -74,7 +77,7 @@ final class Scene60201 {
             ViewTreeObserver next=root.getViewTreeObserver();if(next==tree || !next.isAlive())return;
             unlisten();tree=next;tree.addOnPreDrawListener(this);tree.addOnGlobalLayoutListener(this);root.invalidate();}
         void unlisten(){if(tree!=null && tree.isAlive()){tree.removeOnPreDrawListener(this);tree.removeOnGlobalLayoutListener(this);}tree=null;}
-        void reset(){SplitBoard old=board;SlotBoard oldSlot=slotBoard;board=null;slotBoard=null;keyboard=null;
+        void reset(){SplitBoard old=board;SlotBoard oldSlot=slotBoard;board=null;slotBoard=null;keyboard=null;actions=null;
             if(old!=null)old.remove();if(oldSlot!=null)oldSlot.remove();}
         void close(){retired=true;root.removeOnAttachStateChangeListener(this);unlisten();reset();}
         @Override public void onViewAttachedToWindow(View v){arm();}
@@ -109,8 +112,11 @@ final class Scene60201 {
         @Override public boolean onPreDraw(){
             if(retired || current!=this)return true;
             try {
-                View k=keyboard;
-                if(dirty || k==null || !eligible(k) || !inside(k,root)){k=choose();dirty=false;}
+                long now=android.os.SystemClock.uptimeMillis();
+                // Once mounted, the board's own pre-draw lease and each tap validate identity/geometry.
+                // Do not reflect four host key models on every ripple or cursor animation frame.
+                if(!dirty && (board!=null || slotBoard!=null) && now-lastFullCheck<160)return true;
+                View k=choose();dirty=false;lastFullCheck=now;
                 if(k!=keyboard)reset();
                 if(k==null){note(State.NO_TARGET);return true;}
                 if(host.floating()){reset();note(State.FLOATING);return true;}
@@ -118,9 +124,9 @@ final class Scene60201 {
                 Rect[] rows=host.rows(k);
                 if(rows==null){reset();note(State.GEOMETRY);return true;}
                 View selected=k;
-                SplitBoard.Keys actions=new SplitBoard.Keys(){
+                if(actions==null)actions=new SplitBoard.Keys(){
                     public void tap(String label){if(canSend(selected))host.press(selected,label);}
-                    public void swap(){if(canSend(selected)){if(slotBoard!=null){wide.swap(selected);}else{left=!left;}root.invalidate();}}
+                    public void swap(){if(canSend(selected)){if(slotBoard!=null){wide.swap(selected);}else{left=!left;}dirty=true;root.invalidate();}}
                 };
                 View slot=k.findViewById(0x7f0903c3);
                 if(slot!=null){

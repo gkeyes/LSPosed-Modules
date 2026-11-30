@@ -1,5 +1,6 @@
 package local.wetype.gridfont.v60201;
 
+import android.animation.LayoutTransition;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Matrix;
@@ -161,8 +162,8 @@ final class SplitBoard implements View.OnAttachStateChangeListener, ViewTreeObse
         if (!matrixFits()) return false;
 
         pad.setZ(keyboard.getZ());
-        frame.addView(pad, frame.indexOfChild(keyboard) + 1,
-                new FrameLayout.LayoutParams(plan.padWidth(), plan.padHeight(), Gravity.LEFT | Gravity.TOP));
+        changeOwnedChild(frame, true, () -> frame.addView(pad, frame.indexOfChild(keyboard) + 1,
+                new FrameLayout.LayoutParams(plan.padWidth(), plan.padHeight(), Gravity.LEFT | Gravity.TOP)));
         // The parent may have padding, foreground insets, RTL, a narrow/offset S1, etc. Its next
         // layout owns pad.left/top. Compensate relative to those actual bounds, not screen width.
         pad.addOnLayoutChangeListener(onPadLayout);
@@ -311,9 +312,28 @@ final class SplitBoard implements View.OnAttachStateChangeListener, ViewTreeObse
         }
     }
 
+    // Adding this one child must not start the parent's APPEARING sequence for the pad:
+    // it starts at alpha zero and would instantly invalidate its own hit-test lease. Scope
+    // the two documented switches to the synchronous UI write, then restore the original
+    // values on that same object. Never cancel an active host animation or change its timing.
+    private static void changeOwnedChild(ViewGroup parent, boolean adding, Runnable mutation) {
+        LayoutTransition lt=parent.getLayoutTransition();
+        if(lt==null || lt.isRunning()){mutation.run();return;}
+        int direct=adding?LayoutTransition.APPEARING:LayoutTransition.DISAPPEARING;
+        int affected=adding?LayoutTransition.CHANGE_APPEARING:LayoutTransition.CHANGE_DISAPPEARING;
+        boolean a=lt.isTransitionTypeEnabled(direct), b=lt.isTransitionTypeEnabled(affected);
+        try{
+            if(a)lt.disableTransitionType(direct);
+            if(b)lt.disableTransitionType(affected);
+            mutation.run();
+        }finally{
+            if(b)lt.enableTransitionType(affected);
+            if(a)lt.enableTransitionType(direct);
+        }
+    }
     private void unlink() {
-        ViewParent p = pad.getParent();
-        if (p instanceof ViewGroup) ((ViewGroup) p).removeView(pad);
+        ViewParent p=pad.getParent();
+        if(p instanceof ViewGroup g)changeOwnedChild(g,false,()->g.removeView(pad));
     }
 
     private static final class Plan {

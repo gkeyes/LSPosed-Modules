@@ -40,8 +40,8 @@ final class Wide60201 {
             module.hook(predicate).intercept(chain->{
                 // 60201 keyboard.t.c is ChineseT9, enum value 0 (ordinal 1 is NOT the value).
                 if(Looper.myLooper()==Looper.getMainLooper() && Integer.valueOf(0).equals(chain.getArg(0))
-                        && scene.wide==adapter && scene.nativeBindingActive()
-                        && topCaller(Thread.currentThread().getStackTrace()))return false;
+                        && scene.wide==adapter && scene.hasWideBoard()
+                        && topCaller(Thread.currentThread().getStackTrace()) && scene.nativeBindingActive())return false;
                 return chain.proceed();
             });
             return adapter;

@@ -7,9 +7,11 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import io.github.libxposed.api.XposedInterface.HookHandle;
 import io.github.libxposed.api.XposedModule;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 
 /** An independent module for the examined 4.0.2 binary. No legacy implementation or profiles. */
 public final class Module60201 extends XposedModule {
@@ -20,7 +22,7 @@ public final class Module60201 extends XposedModule {
     private final ArchiveCheck archive;
     private final HostFactory bindings;
     private String process;
-    private boolean installed;
+    private volatile boolean installed;
     public Module60201() { this(Build60201::archive, HostKeys::new); }
     Module60201(ArchiveCheck archive, HostFactory bindings) {this.archive=archive;this.bindings=bindings;}
 
@@ -32,28 +34,39 @@ public final class Module60201 extends XposedModule {
         if (a==null || (a.packageName!=null && !Build60201.APP.equals(a.packageName)) || !archive.accepts(a.sourceDir)) return;
         try {
             ClassLoader loader=p.getClassLoader();
-            Class<?> service=Class.forName(H+"WxHldService",false,loader);
-            if (!InputMethodService.class.isAssignableFrom(service)) return;
-            Class<?> keyboardBase=Class.forName(H+"keyboard.s",false,loader);
-            Class<?> drawer=Class.forName(H+"keyboard.selfdraw.o",false,loader);
+            Class<?> base=Class.forName(H+"keyboard.s",false,loader);
             HostApi host=bindings.create(loader);
-            if (!keyboardBase.isAssignableFrom(drawer) || !drawer.isAssignableFrom(host.keyboardClass())) return;
+            if (!View.class.isAssignableFrom(base) || !base.isAssignableFrom(host.keyboardClass())) return;
+            Scene60201 scene=new Scene60201(host,base);
+            boolean fromService=registerService(loader,scene), fromLayout=registerLayout(loader,scene,host);
+            if (!fromService && !fromLayout) {Log.i("WeType60201","REGISTRATION_UNAVAILABLE");return;}
+            scene.wide=Wide60201.connect(this,loader,scene); // optional; cannot disarm an ordinary input root
+            installed=true; scene.note(Scene60201.State.REGISTERED);
+        } catch(ReflectiveOperationException | RuntimeException | LinkageError e){
+            Log.i("WeType60201","REGISTRATION_UNAVAILABLE");
+        }
+    }
+
+    /** One transaction: on any failure disarm and undo the partial service set, not the layout path. */
+    private boolean registerService(ClassLoader loader, Scene60201 scene){
+        boolean[] ready={false};
+        ArrayList<HookHandle> installedHere=new ArrayList<>(6);
+        try{
+            Class<?> service=Class.forName(H+"WxHldService",false,loader);
+            if(!InputMethodService.class.isAssignableFrom(service))return false;
             Method create=service.getDeclaredMethod("onCreateInputView");
             Method start=service.getDeclaredMethod("onStartInputView",EditorInfo.class,boolean.class);
             Method shown=service.getDeclaredMethod("onWindowShown");
             Method finish=service.getDeclaredMethod("onFinishInputView",boolean.class);
             Method hide=service.getDeclaredMethod("onWindowHidden");
             Method destroy=service.getDeclaredMethod("onDestroy");
-            Method layout=drawer.getDeclaredMethod("onLayout",boolean.class,int.class,int.class,int.class,int.class);
             Field inputRoot=service.getDeclaredField("A");
-            if (create.getReturnType()!=View.class || !ViewGroup.class.isAssignableFrom(inputRoot.getType())) return;
+            if(create.getReturnType()!=View.class || !ViewGroup.class.isAssignableFrom(inputRoot.getType()))return false;
             inputRoot.setAccessible(true);
-            Scene60201 scene=new Scene60201(host,keyboardBase);
-            // Resolve hooks first, enable them together. Args containing editor/candidates are never inspected.
             for(Method event:new Method[]{create,start,shown,finish,hide,destroy}){
-                hook(event).intercept(chain->{
+                installedHere.add(hook(event).intercept(chain->{
                     Object result=chain.proceed();
-                    if(!installed || Looper.myLooper()!=Looper.getMainLooper())return result;
+                    if(!installed || !ready[0] || Looper.myLooper()!=Looper.getMainLooper())return result;
                     try {
                         Object instance=chain.getThisObject();
                         if(event==finish || event==hide || event==destroy)scene.end(instance,event==destroy);
@@ -63,22 +76,30 @@ public final class Module60201 extends XposedModule {
                         }
                     } catch(ReflectiveOperationException | RuntimeException e){scene.note(Scene60201.State.SERVICE_SKIP);}
                     return result;
-                });
+                }));
             }
+            ready[0]=true;return true;
+        }catch(ReflectiveOperationException | RuntimeException | LinkageError e){
+            for(HookHandle h:installedHere)try{h.unhook();}catch(RuntimeException | LinkageError ignored){}
+            scene.note(Scene60201.State.SERVICE_SKIP);return false;
+        }
+    }
+    private boolean registerLayout(ClassLoader loader,Scene60201 scene,HostApi host){
+        try{
+            Class<?> drawer=Class.forName(H+"keyboard.selfdraw.o",false,loader);
+            if(!drawer.isAssignableFrom(host.keyboardClass()))return false;
+            Method layout=drawer.getDeclaredMethod("onLayout",boolean.class,int.class,int.class,int.class,int.class);
             hook(layout).intercept(chain->{
                 Object result=chain.proceed();
                 if(installed && Looper.myLooper()==Looper.getMainLooper()){
                     Object receiver=chain.getThisObject();
                     if(receiver!=null && receiver.getClass()==host.keyboardClass()){
-                        try {scene.laidOut((View)receiver);} catch(RuntimeException ignored){scene.note(Scene60201.State.LAYOUT_SKIP);}
+                        try{scene.laidOut((View)receiver);}catch(RuntimeException e){scene.note(Scene60201.State.LAYOUT_SKIP);}
                     }
                 }
                 return result;
             });
-            scene.wide=Wide60201.connect(this,loader,scene);
-            installed=true; scene.note(Scene60201.State.REGISTERED);
-        } catch(ReflectiveOperationException | RuntimeException | LinkageError e){
-            Log.i("WeType60201","REGISTRATION_UNAVAILABLE");
-        }
+            return true;
+        }catch(ReflectiveOperationException | RuntimeException | LinkageError e){scene.note(Scene60201.State.LAYOUT_SKIP);return false;}
     }
 }

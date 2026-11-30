@@ -9,6 +9,6 @@ public final class ImeCandidateView extends FrameLayout {
     public Gate gate; public boolean rendered;
     public ImeCandidateView(Context c){super(c);}
     public void w(ArrayList<?> unused,int type,boolean a,boolean b) throws Throwable {rendered=!gate.test(type);}
-    public void h(List<?> unused,Object a,boolean b,Object c){}
-    public void f(ArrayList<?> unused,Object a,ArrayList<?> b,Object c){}
+    public void h(List<?> unused,Object a,boolean b,Object c) throws Throwable {rendered=!com.tencent.wetype.plugin.hld.utils.D0.a.b(0);}
+    public void f(ArrayList<?> unused,Object a,ArrayList<?> b,Object c) throws Throwable {rendered=!com.tencent.wetype.plugin.hld.utils.D0.a.b(0);}
 }

@@ -50,7 +50,7 @@ public class SlotBoardTest {
     @Before public void attachWindow() {
         window = Robolectric.buildActivity(Activity.class).setup(); activity = window.get();
         stage = new FrameLayout(activity); activity.setContentView(stage); window.windowFocusChanged(true);
-        layout();
+        idle(48); layout();
     }
 
     @After public void detachWindow() { if (window != null) window.close(); }
@@ -195,6 +195,18 @@ public class SlotBoardTest {
         for (Rect sample : s.rows) assertTrue(bounds(s.p).left >= bounds(s.k).left + sample.right);
         assertNull(s.show(null)); assertEquals(1, s.slot.getChildCount()); assertEquals(View.VISIBLE, s.p.getVisibility());
         assertTrue(s.route.taps.isEmpty());
+    }
+
+    @Test public void anOverlappingHostLayerCannotLeaveAnUnreachableActiveBoard() {
+        Scene s = new Scene(false, true, 7);
+        View aboveSlot = new View(activity); aboveSlot.setAlpha(0f); aboveSlot.setClickable(true);
+        s.k.addView(aboveSlot, frame(PW, KH, bounds(s.p).left - bounds(s.k).left, 0)); layout();
+        assertNull(s.show(null)); assertEquals(View.VISIBLE, s.p.getVisibility()); assertEquals(1, s.slot.getChildCount());
+        aboveSlot.setVisibility(View.GONE); SlotBoard board = s.show(null); assertNotNull(board);
+        Button stale = key(s, 0); View insideSlot = new View(activity);
+        s.slot.addView(insideSlot, frame(PW, PH, 378, 6)); layout(); stale.performClick();
+        assertFalse(board.live()); assertTrue(s.route.taps.isEmpty()); assertEquals(View.VISIBLE, s.p.getVisibility());
+        assertSame(s.slot, insideSlot.getParent()); assertEquals(2, s.slot.getChildCount());
     }
 
     @Test public void hostVisibilityAndReplacementWinOverStaleControls() {
