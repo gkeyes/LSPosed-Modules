@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:label="微信输入法双栏九键 · 4.0.2 (60201)"
+        android:allowBackup="false" />
+</manifest>

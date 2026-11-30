@@ -1,0 +1,70 @@
+name: WeType 4.0.2 (60201) release
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'modules/wetype-60201/**'
+      - '.github/workflows/wetype-60201.yml'
+
+permissions:
+  contents: read
+concurrency:
+  group: wetype-60201-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: modules/wetype-60201
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /modules/wetype-60201/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install SDK platform 37 and pinned build tools
+        run: |
+          set -euo pipefail
+          manager="${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager"
+          packages=$("$manager" --sdk_root="$ANDROID_HOME" --channel=3 --list)
+          platform=$(awk '$1 == "platforms;android-37" {major=$1} $1 == "platforms;android-37.0" {minor=$1} END {print (major ? major : minor)}' <<< "$packages")
+          [[ -n "$platform" ]] || { echo 'Missing Android SDK platform 37' >&2; exit 1; }
+          "$manager" --sdk_root="$ANDROID_HOME" --channel=3 "$platform" 'build-tools;36.0.0'
+          test -f "$ANDROID_HOME/${platform/;/\/}/android.jar"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+          cache-disabled: true
+          dependency-graph: disabled
+      - name: Require exact 0-of-12 XML failure on the one-line-disabled copy
+        id: red
+        run: python3 -B ci/test_gate.py red
+      - name: Run testDebugUnitTest and assembleRelease on the unchanged original
+        env:
+          RED_SOURCE_SHA: ${{ steps.red.outputs.source_sha }}
+          RED_FIXTURE_SHA: ${{ steps.red.outputs.fixture_sha }}
+        run: python3 -B ci/test_gate.py green
+      - name: Sign and verify the only release APK
+        env:
+          KEYSTORE: ${{ secrets.WETYPE_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.WETYPE_RELEASE_STORE_PASSWORD }}
+          EXPECTED: ${{ vars.WETYPE_RELEASE_CERT_SHA256 }}
+        run: bash ci/sign-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wetype-60201-release
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/wetype-60201-release/wetype-gridfont-3.0.0-60201.apk
+            ${{ runner.temp }}/wetype-60201-release/SHA256SUMS.txt
+            ${{ runner.temp }}/wetype-60201-release/SIGNING-CERT-SHA256.txt
