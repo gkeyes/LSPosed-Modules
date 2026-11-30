@@ -39,7 +39,8 @@ jobs:
           gradle-version: '9.6.0'
       - name: Test compatibility profiles and build unsigned release
         working-directory: modules/wetype-gridfont
-        run: gradle --no-daemon --stacktrace testReleaseUnitTest assembleRelease
+        # Local JVM unit tests use AGP's debug test variant only; no Debug APK is assembled.
+        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleRelease
       - name: Sign and verify with the existing release certificate
         working-directory: modules/wetype-gridfont
         shell: bash
