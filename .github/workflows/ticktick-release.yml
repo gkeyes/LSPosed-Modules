@@ -111,34 +111,45 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          die() { echo "::error::$*"; exit 1; }
           : "${KEYSTORE:?Configure the TICKTICK_RELEASE_KEYSTORE_BASE64 secret}"
           : "${STORE_PASSWORD:?Configure the TICKTICK_RELEASE_STORE_PASSWORD secret}"
-          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]] || die "TICKTICK_RELEASE_CERT_SHA256 is not a lowercase SHA-256"
+          echo "pinned certificate: $EXPECTED"
           apk_input="$INPUT"
           key=$(mktemp "$RUNNER_TEMP/module.XXXXXX")
           trap 'rm -f -- "$key"' EXIT
-          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          printf '%s' "$KEYSTORE" | base64 -d > "$key" || die "could not decode the keystore secret"
           unset KEYSTORE
+          echo "keystore bytes: $(wc -c < "$key")"
           tools="$ANDROID_HOME/build-tools/37.0.0"
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           version=$("$analyzer" manifest version-name "$apk_input")
           code=$("$analyzer" manifest version-code "$apk_input")
+          echo "unsigned apk: $apk_input version=$version code=$code"
           mkdir -p "$RUNNER_TEMP/release"
           cd "$RUNNER_TEMP/release"
           apk="$MODULE-$version.apk"
-          "$tools/zipalign" -P 16 -f 4 "$GITHUB_WORKSPACE/modules/$MODULE/$apk_input" "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -P 16 -f 4 "$GITHUB_WORKSPACE/modules/$MODULE/$apk_input" "$RUNNER_TEMP/aligned.apk" \
+            || die "zipalign failed"
           "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias release \
             --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --v4-signing-enabled false \
-            --out "$apk" "$RUNNER_TEMP/aligned.apk"
+            --out "$apk" "$RUNNER_TEMP/aligned.apk" || die "apksigner sign failed"
           unset STORE_PASSWORD
-          "$tools/zipalign" -c -P 16 4 "$apk"
-          signers=$("$tools/apksigner" verify --print-certs "$apk")
+          echo "signed: $apk ($(wc -c < "$apk") bytes)"
+          "$tools/zipalign" -c -P 16 4 "$apk" || die "16 KB page alignment check failed"
+          signers=$("$tools/apksigner" verify --print-certs "$apk" 2>&1) || { echo "$signers"; die "apksigner verify failed"; }
+          echo "$signers"
           actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$signers")
-          [[ "$actual" == "$EXPECTED" ]]
-          [[ "$("$analyzer" manifest application-id "$apk")" == "$PACKAGE" ]]
-          [[ "$("$analyzer" manifest debuggable "$apk")" == false ]]
-          unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx 'targetApiVersion=102'
-          test -n "$(unzip -p "$apk" META-INF/xposed/java_init.list)"
+          [[ -n "$actual" ]] || die "could not parse the signing certificate digest"
+          [[ "$actual" == "$EXPECTED" ]] || die "certificate mismatch: $actual != $EXPECTED"
+          app_id=$("$analyzer" manifest application-id "$apk")
+          [[ "$app_id" == "$PACKAGE" ]] || die "application id is $app_id, expected $PACKAGE"
+          debuggable=$("$analyzer" manifest debuggable "$apk")
+          [[ "$debuggable" == false ]] || die "signed APK is debuggable"
+          unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx 'targetApiVersion=102' \
+            || die "missing targetApiVersion=102 metadata"
+          test -n "$(unzip -p "$apk" META-INF/xposed/java_init.list)" || die "empty java_init.list"
           printf '%s\n' "$actual" > SIGNING-CERT-SHA256.txt
           sha256sum "$apk" > SHA256SUMS.txt
           {
@@ -166,6 +177,14 @@ jobs:
 
           附件 `SHA256SUMS.txt` 记录文件哈希，`SIGNING-CERT-SHA256.txt` 记录签名证书。
           EOF
+
+      - name: Upload signed APK on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ticktick-local-pro-signed
+          path: ${{ runner.temp }}/release/*.apk
+          if-no-files-found: ignore
 
       - name: Publish verified release
         env:
