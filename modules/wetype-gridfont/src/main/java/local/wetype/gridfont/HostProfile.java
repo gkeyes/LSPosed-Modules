@@ -9,6 +9,14 @@ enum HostProfile {
             new Pad("n", "P1", "bc.a", "aa.f", "aa.h", "o0", "k0", "z3", "u1"),
             new Candidates("d0", "c0", "x", "v1", "n1", "K0", "L0", "L3", 440));
 
+    // 59201: c.h0 attaches the panel before aligning it; S1.e3 re-aligns on a side switch.
+    record LayoutLifecycle(String keyboardOwner, String shown, String sideChanged,
+            String readKeyboardData, String alignBridge) {}
+
+    LayoutLifecycle layoutLifecycle() {
+        return this == V59201 ? new LayoutLifecycle("c", "h0", "e3", "P1", "f") : null;
+    }
+
     static final String HLD = "com.tencent.wetype.plugin.hld.";
     final int versionCode;
     final String versionName;

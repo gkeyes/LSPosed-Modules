@@ -42,6 +42,9 @@ final class NumberPad {
     private final Method keyPress, functionKey, pendingEmpty;
     private final Constructor<?> textKey, deleteKey;
     private final NumberPadStyle style;
+    private final Method keyboardShown, sideChanged, getPanelContainer, readKeyboardData, alignBridge;
+    private final Field panelController;
+    private WeakReference<View> pendingReconcile;
     private boolean ready;
 
     static boolean isActive() {
@@ -100,9 +103,42 @@ final class NumberPad {
         attachPanel = controller.getMethod("a", ViewGroup.class,
                 Class.forName(names.actionListener(), false, loader));
         panelTouch = getPanel.getReturnType().getMethod("dispatchTouchEvent", MotionEvent.class);
+
+        HostProfile.LayoutLifecycle lifecycle = profile.layoutLifecycle();
+        if (lifecycle != null) {
+            Class<?> owner = type(loader, "keyboard.selfdraw." + lifecycle.keyboardOwner());
+            keyboardShown = owner.getDeclaredMethod(lifecycle.shown(),
+                    attachPanel.getParameterTypes()[1], android.os.Bundle.class);
+            sideChanged = chineseT9.getDeclaredMethod(lifecycle.sideChanged());
+            getPanelContainer = owner.getDeclaredMethod("getPanelContainer");
+            getPanelContainer.setAccessible(true);
+            panelController = controller.getField("a");
+            readKeyboardData = selfDrawing.getDeclaredMethod(lifecycle.readKeyboardData(),
+                    type(loader, "keyboard.selfdraw.bean.KeyboardData"));
+            alignBridge = controller.getDeclaredMethod(lifecycle.alignBridge(), controller, selfDrawing,
+                    alignPanel.getParameterTypes()[1], int.class, Object.class);
+        } else {
+            keyboardShown = sideChanged = getPanelContainer = readKeyboardData = alignBridge = null;
+            panelController = null;
+        }
     }
 
     void installHooks() {
+        if (keyboardShown != null) {
+            // These are the actual 59201 callers of the configuration and alignment hooks.
+            module.deoptimize(readKeyboardData);
+            module.deoptimize(alignBridge);
+            module.deoptimize(keyboardShown);
+            module.deoptimize(sideChanged);
+            for (Method event : new Method[]{keyboardShown, sideChanged}) {
+                module.hook(event).intercept(chain -> {
+                    Object result = chain.proceed();
+                    Object keyboard = chain.getThisObject();
+                    if (applies(keyboard)) reconcileNativePanel((View) keyboard);
+                    return result;
+                });
+            }
+        }
         module.hook(configure).intercept(chain -> {
             if (!applies(chain.getThisObject())) return chain.proceed();
             Object config = chain.getArg(0);
@@ -127,25 +163,26 @@ final class NumberPad {
         module.hook(alignPanel).intercept(chain -> {
             Object keyboard = chain.getArg(0);
             if (!applies(keyboard)) {
-                clearBinding();
+                if (keyboardShown == null) clearBinding();
                 return chain.proceed();
             }
             Object result = chain.proceed();
-            mount(chain.getThisObject(), (View) keyboard);
+            if (keyboardShown == null) mount(chain.getThisObject(), (View) keyboard);
+            else reconcileNativePanel((View) keyboard);
             return result;
         });
-        module.hook(attachPanel).intercept(chain -> {
-            Object result = chain.proceed();
-            try {
-                Object keyboardState = keyboardModel.get(null);
-                Object keyboard = overlayKeyboard.invoke(keyboardState);
-                if (keyboard == null) keyboard = currentKeyboard.invoke(keyboardState);
-                if (applies(keyboard)) alignPanel.invoke(chain.getThisObject(), keyboard, null);
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                Log.w("WeTypeSplit", "Could not place WeType number pad", e);
-            }
-            return result;
-        });
+        if (keyboardShown == null) {
+            module.hook(attachPanel).intercept(chain -> {
+                Object result = chain.proceed();
+                try {
+                    Object keyboard = selectedKeyboard();
+                    if (applies(keyboard)) alignPanel.invoke(chain.getThisObject(), keyboard, null);
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    Log.w("WeTypeSplit", "Could not place WeType number pad", e);
+                }
+                return result;
+            });
+        }
         module.hook(panelTouch).intercept(chain -> {
             Binding binding = active.get();
             if (binding == null || binding.panel != chain.getThisObject() || !binding.visible()) {
@@ -175,6 +212,38 @@ final class NumberPad {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;
         }
+    }
+
+    private Object selectedKeyboard() throws ReflectiveOperationException {
+        Object model = keyboardModel.get(null);
+        Object selected = overlayKeyboard.invoke(model);
+        return selected == null ? currentKeyboard.invoke(model) : selected;
+    }
+
+    private void reconcileNativePanel(View keyboard) {
+        // h0 can run while model.N still points to the previous keyboard. Only mount once
+        // the exact view returned by the native show/side-switch path has become current.
+        if (Looper.myLooper() != Looper.getMainLooper()) return;
+        if (pendingReconcile != null && pendingReconcile.get() == keyboard) return;
+        WeakReference<View> request = new WeakReference<>(keyboard);
+        pendingReconcile = request;
+        keyboard.post(() -> {
+            if (pendingReconcile != request) return;
+            pendingReconcile = null;
+            View view = request.get();
+            if (view == null || !view.isAttachedToWindow() || !view.isShown() || !applies(view)) return;
+            try {
+                if (selectedKeyboard() != view) return;
+                Object parent = getPanelContainer.invoke(view);
+                Object controller = panelController.get(null);
+                ViewGroup panel = (ViewGroup) getPanel.invoke(controller);
+                if (parent != null && panel.getParent() == parent && panel.isShown()) {
+                    mount(controller, view);
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Log.w("WeTypeSplit", "Could not reconcile native split panel", e);
+            }
+        });
     }
 
     private void mount(Object controller, View keyboard) {
@@ -210,6 +279,7 @@ final class NumberPad {
             panel.addOnLayoutChangeListener(binding);
             content.setVisibility(View.INVISIBLE);
             active = new WeakReference<>(binding);
+            Log.i("WeTypeSplit", "Native split number pad mounted for " + profile.versionCode);
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w("WeTypeSplit", "Could not mount WeType number pad", e);
         }
