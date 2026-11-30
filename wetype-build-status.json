@@ -1,7 +1,7 @@
 {
   "result": "success",
-  "commit": "9dde384002cc5c8b9f358632173667ed28df80ea",
-  "run_url": "https://github.com/gkeyes/LSPosed-Modules/actions/runs/44920929317",
-  "artifact_url": "https://github.com/gkeyes/LSPosed-Modules/actions/runs/44920929317/artifacts/14713323130",
+  "commit": "baeea9b0fa2619d6f9dc27c8ae63bc5b8672d156",
+  "run_url": "https://github.com/gkeyes/LSPosed-Modules/actions/runs/46356557417",
+  "artifact_url": "https://github.com/gkeyes/LSPosed-Modules/actions/runs/46356557417/artifacts/15348766657",
   "failed_steps": []
 }
