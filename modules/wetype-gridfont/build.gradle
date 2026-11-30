@@ -23,6 +23,7 @@ android {
         // This sideloaded LSPosed module keeps its existing Android compatibility target.
         disable += 'ExpiredTargetSdkVersion'
     }
+    testOptions.unitTests.all { testLogging { exceptionFormat = 'full' } }
     packaging { resources { merges += 'META-INF/xposed/*' } }
 }
 dependencies {

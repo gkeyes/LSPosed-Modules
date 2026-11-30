@@ -37,6 +37,8 @@ import org.robolectric.annotation.LooperMode;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34, manifest=Config.NONE, qualifiers="w480dp-h800dp-mdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
+// These tests require RenderNode's real property matrix, not Robolectric's legacy graphics shadow.
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 public class NumberPadUiTest {
     private static final int HEIGHT=208;
     private ActivityController<Activity> activity;
@@ -158,7 +160,9 @@ public class NumberPadUiTest {
         assertEquals(2,slot.getChildCount());assertSame(slot,s1.getParent());assertNull(s1.container());
         View pane=(View)ks.get(0).getParent();assertSame(slot,pane.getParent());assertTrue(s1.getScaleX()<1f);
         float[] corners={0,0,s1.getWidth(),s1.getHeight()};s1.getMatrix().mapPoints(corners);
-        float t9Edge=padRight?corners[2]:corners[0];assertEquals(padRight?pane.getLeft():pane.getRight(),t9Edge,1f);
+        float t9Edge=padRight?corners[2]:corners[0];
+        assertEquals("draw seam (scale="+s1.getScaleX()+", pivot="+s1.getPivotX()+", shift="+s1.getTranslationX()+", matrix="+s1.getMatrix()+")",
+                padRight?pane.getLeft():pane.getRight(),t9Edge,1f);
         assertEquals(padRight?0:w,padRight?corners[0]:corners[2],1f);
         for(int i=0;i<12;i++){
             Button k=ks.get(i);int row=i/3;assertTrue(k.getWidth()>=32);assertEquals(44,k.getHeight());
