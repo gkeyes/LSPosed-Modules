@@ -6,9 +6,10 @@
 - 作用：让客户端按 Pro 分支运行（UI 门禁、本地限额、主题/音效/自习室/打印分享等）
 - 原理：Pro 判定集中在 `com.ticktick.task.data.User#isPro()`，改这一处即可覆盖 150+ 调用点
 - 详细逆向：见 [`docs/REVERSE-ENGINEERING.md`](docs/REVERSE-ENGINEERING.md)
+- 正式版：[滴答清单 Local Pro 1.0（1）](https://github.com/gkeyes/LSPosed-Modules/releases/tag/ticktick-local-pro-1-1.0-api102)，固定证书签名（[发布核验](../../docs/release-audit-ticktick-local-pro-1.0.md)）
 
-构建状态：CI 已验证 **compileDebugJavaWithJavac 通过**（Gradle 9.9.2 / AGP 9.2.1 / JDK 21）。
-真机行为尚未验证。
+构建状态：1.0（1）正式包已由 CI 发布并验签（Gradle 9.9.3 / AGP 9.2.1 / JDK 21）。
+Debug 流水线继续提供测试包。真机行为尚未验证。
 
 ## 构建
 
@@ -16,6 +17,10 @@
 .github/workflows/ticktick-local-pro.yml  →  JDK21 + android-37 SDK + Gradle(current)
         ↓
 modules/ticktick-local-pro  →  gradle assembleDebug  →  artifact: ticktick-local-pro
+
+.github/workflows/ticktick-release.yml  →  assembleRelease（unsigned）
+        ↓
+固定证书签名 + 逐项校验  →  GitHub Release: ticktick-local-pro-<code>-<version>-api102
 ```
 
 构建结果会回写到根目录 `ticktick-build-status.json`，同时把结论写进 commit message（便于无 UI 环境自检）。
@@ -92,4 +97,5 @@ return proType == 1 || team || !local;     // 空对象(accountType=4) → false
 - [x] `settings.gradle` / `gradle.properties`
 - [x] CI workflow（`.github/workflows/ticktick-local-pro.yml`）+ 构建状态回写
 - [x] 编译验证（compileDebugJavaWithJavac 通过）
+- [x] 固定签名正式包发布（`ticktick-local-pro-1-1.0-api102`）
 - [ ] 真机验证：不掉登录 / 任务能同步 / Pro 项可用

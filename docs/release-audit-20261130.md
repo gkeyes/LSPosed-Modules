@@ -12,3 +12,13 @@
 | 滴答清单 Local Pro 1.0（1） | 静态审阅发现模块会修改订阅资格判断、抑制令牌过期处理；此前的 CI 记录为 Debug 编译成功。 | 客户端可能显示与服务端账号权限不一致的状态。未做账号实测，本次未分发。 |
 
 正式附件逐包检查 Android 包名、versionCode、versionName、单一签名证书、ZIP 对齐、发布构建标志、LSPosed API 102 元数据，并计算整包 SHA-256。附件内的 `SHA256SUMS.txt` 用于验证下载内容，`SIGNING-CERT-SHA256.txt` 记录各 APK 的签名身份。
+
+## 补记：滴答清单 Local Pro 的单独发行
+
+上表「滴答清单 Local Pro 1.0（1）· 本次未分发」是本期合集发布时的结论（审阅起点 `b07b9c7a`），合集 `modules-2026.11.30` 未包含该包。此后同一天，该模块以新建固定证书单独发行了 1.0（1）：
+
+- 发布标签：`ticktick-local-pro-1-1.0-api102`（构建 [runs/46359447911](https://github.com/gkeyes/LSPosed-Modules/actions/runs/46359447911)）
+- 签名：新固定证书 SHA-256 `985c602c…a8a2`，与上表任何模块的证书无关
+- 核验明细：[release-audit-ticktick-local-pro-1.0.md](release-audit-ticktick-local-pro-1.0.md)
+
+该包为首次发布，模块证书自此固定，后续版本可直接覆盖升级。真机与账号回归仍未进行。
