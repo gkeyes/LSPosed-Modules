@@ -14,7 +14,7 @@ inputs=(build/outputs/apk/release/*-unsigned.apk)
 [[ ${#inputs[@]} == 1 && -f "${inputs[0]}" ]]
 release="${RUNNER_TEMP:?}/wetype-60201-release"
 mkdir -m 700 -- "$release"  # Refuse an existing/stale artifact directory.
-name=wetype-gridfont-3.0.0-60201.apk
+name=wetype-gridfont-3.0.1-60201.apk
 apk="$release/$name"
 private=$(mktemp -d -- "$RUNNER_TEMP/wetype-60201-sign.XXXXXXXX")
 [[ "$private" == "$RUNNER_TEMP"/wetype-60201-sign.* ]]

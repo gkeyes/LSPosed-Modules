@@ -40,7 +40,7 @@ public final class Module60201 extends XposedModule {
             Scene60201 scene=new Scene60201(host,base);
             boolean fromService=registerService(loader,scene), fromLayout=registerLayout(loader,scene,host);
             if (!fromService && !fromLayout) {Log.i("WeType60201","REGISTRATION_UNAVAILABLE");return;}
-            scene.wide=Wide60201.connect(this,loader,scene); // optional; cannot disarm an ordinary input root
+            scene.wide=Wide60201.connect(this,loader,scene); // if the native presentation cannot be preserved, leave the template alone
             installed=true; scene.note(Scene60201.State.REGISTERED);
         } catch(ReflectiveOperationException | RuntimeException | LinkageError e){
             Log.i("WeType60201","REGISTRATION_UNAVAILABLE");

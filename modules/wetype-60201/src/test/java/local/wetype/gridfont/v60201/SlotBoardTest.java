@@ -55,8 +55,9 @@ public class SlotBoardTest {
 
     @After public void detachWindow() { if (window != null) window.close(); }
 
-    private static final class Route implements SplitBoard.Keys {
+    private static final class Route implements SlotBoard.Keys {
         final List<String> taps = new ArrayList<>(); int swaps;
+        @Override public boolean current() { return true; }
         @Override public void tap(String label) { taps.add(label); }
         @Override public void swap() { ++swaps; }
     }
@@ -278,7 +279,8 @@ public class SlotBoardTest {
     @Test public void refreshReusesControlsAndNeverRetriesAThrowingRoute() {
         Scene s = new Scene(false, true, 7); SlotBoard board = s.show(null); assertNotNull(board); Button first = key(s, 0);
         int[] attempts = {0};
-        SlotBoard refreshed = SlotBoard.show(board, s.k, s.slot, rowsCopy(s.rows), new SplitBoard.Keys() {
+        SlotBoard refreshed = SlotBoard.show(board, s.k, s.slot, rowsCopy(s.rows), new SlotBoard.Keys() {
+            @Override public boolean current() { return true; }
             @Override public void tap(String label) { ++attempts[0]; throw new IllegalStateException("route withdrawn"); }
             @Override public void swap() { fail("tap is not a swap"); }
         });

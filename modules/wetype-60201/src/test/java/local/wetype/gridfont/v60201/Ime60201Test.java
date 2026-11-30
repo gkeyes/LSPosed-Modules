@@ -23,10 +23,14 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 
 import com.tencent.wetype.plugin.hld.WxHldService;
+import com.tencent.wetype.plugin.hld.alternativet9.ImeAlternativeWordsPanel;
+import com.tencent.wetype.plugin.hld.candidate.ImeCandidateView;
 import com.tencent.wetype.plugin.hld.keyboard.s;
 import com.tencent.wetype.plugin.hld.keyboard.selfdraw.S1ChineseT9Keyboard;
 import com.tencent.wetype.plugin.hld.keyboard.selfdraw.S8DoublePinT9Keyboard;
 import com.tencent.wetype.plugin.hld.keyboard.selfdraw.o;
+import com.tencent.wetype.plugin.hld.model.N;
+import com.tencent.wetype.plugin.hld.utils.D0;
 import com.tencent.wetype.plugin.hld.view.ImeRootView;
 
 import java.lang.reflect.InvocationHandler;
@@ -89,22 +93,29 @@ public class Ime60201Test {
         service = Robolectric.buildService(WxHldService.class).get();
     }
 
-    @After public void closeWindow() { if (controller != null) controller.close(); }
+    @After public void closeWindow() {
+        try { if (controller != null) controller.close(); }
+        finally { N.a.top = null; N.a.selected = null; D0.a.widePredicate = null; D0.a.left = false; }
+    }
 
     @Test public void productionImeEntryBuildsNumericSide() throws Throwable {
         loadCurrent();
-        Scene scene = ordinary();
-        View returned = create(scene); // the ONLY discovery event before the CI sentinel
+        Scene sc = ordinary();
+        wideHeader(sc);
+        View panel = nativePanel(sc, 232);
+        View returned = create(sc); // the ONLY discovery event before the CI sentinel
         frames();
         assertEquals(1, service.creates);
-        assertEquals("CURRENT_60201_IME_MUST_MOUNT_12_KEYS", 12, visibleNumericButtons(scene).size());
-        assertSame(scene.root, returned);
-        assertTrue(scene.root.isAttachedToWindow());
+        assertEquals("CURRENT_60201_IME_MUST_MOUNT_12_KEYS", 12, visibleNumericButtons(sc).size());
+        assertEquals(0, service.starts); assertEquals(0, service.shows);
+        assertSame(sc.root, returned);
+        assertTrue(sc.root.isAttachedToWindow());
         assertEquals(Collections.singletonList(ARCHIVE), checkedArchives);
         assertEquals(Collections.singletonList(hostLoader), bindingRequests);
         assertTrue(hooks.registered(WxHldService.class.getDeclaredMethod("onCreateInputView")));
         assertTrue(hooks.registered(layoutMethod()));
-        assertKeys(scene);
+        assertEquals(View.INVISIBLE, panel.getVisibility());
+        assertKeys(sc);
     }
 
     @Test public void wrongPackageDoesNotMount() throws Throwable {
@@ -135,70 +146,21 @@ public class Ime60201Test {
 
     @Test public void version55206DoesNotMount() throws Throwable { wrongVersion(VERSION, 55206); }
 
-    @Test @Config(qualifiers = "w900dp-h600dp-land-mdpi")
-    public void bothSidesKeepHostAndCandidateTouchesIndependent() throws Throwable {
-        loadCurrent();
-        Scene sc = ordinary();
-        open(sc);
-        assertEquals(1, service.creates);
-        assertEquals(1, service.starts);
-        assertEquals(1, service.shows);
-        for (boolean left : new boolean[] { false, true }) {
-            // Both branches are sampled at tap time on this already-mounted keyboard.
-            host.composing = left;
-            exerciseSide(sc, left);
-            if (!left) longDot(sc);
-        }
-        assertEquals(24, host.sent.size());
-        assertEquals(Boolean.FALSE, host.sent.get(11).composingAtDelete());
-        assertEquals(Boolean.TRUE, host.sent.get(23).composingAtDelete());
-        assertEquals(18, sc.originalHits.size());
-        assertEquals(2, sc.tools);
-        assertEquals(2, sc.candidates);
-        assertEquals(2, sc.suggestions);
-        // Re-enter and lay out repeatedly: no second pad or doubled recipient.
-        start(); shown(); frames(); frames();
-        assertKeys(sc);
-        sendKey(sc, "0", .5f);
-    }
-
-    @Test public void shortAndLongPressDispatchOncePerGesture() throws Throwable {
-        loadCurrent();
-        Scene sc = ordinary(); open(sc);
-        assertRight(sc);
-        sendKey(sc, ".", .5f);
-        assertRight(sc);
-        longDot(sc);
-        assertLeft(sc);
-        sendKey(sc, ".", .5f);
-        assertLeft(sc);
-        longDot(sc);
-        assertRight(sc);
-        assertEquals(2, host.sent.size());
-        // Crossing from a number into the host after DOWN is not a second click.
-        RectF from = bounds(key(sc, "3"), sc.root);
-        RectF to = map(sc.keyboard, new RectF(cap(sc.keyboard, 0, 0)), sc.root);
-        long down = SystemClock.uptimeMillis();
-        event(sc.root, down, MotionEvent.ACTION_DOWN, from.centerX(), from.centerY());
-        event(sc.root, down, MotionEvent.ACTION_MOVE, to.centerX(), to.centerY());
-        event(sc.root, down, MotionEvent.ACTION_UP, to.centerX(), to.centerY());
-        idle(24);
-        assertEquals(2, host.sent.size());
-        assertTrue(sc.originalHits.isEmpty());
-    }
-
     @Test public void rootSwitchFinishAndReturnRetargetDispatch() throws Throwable {
         loadCurrent();
-        Scene a = ordinary();
-        Scene b = new Scene(WIDTH, false, false); attach(b, HEADER + ROWS_HEIGHT + 8);
+        Scene a = withNativeSide(ordinary());
+        Scene b = withNativeSide(new Scene(WIDTH, false, false));
+        attach(b, HEADER + ROWS_HEIGHT + 8);
+        selectWide(a); // both trees exist, but the host model owns A at this event
         open(a);
         Button first = key(a, "1"); sendKey(a, "1", .5f);
         assertTrue(a.root.isAttachedToWindow());
         assertTrue(b.root.isAttachedToWindow());
-        service.supplyInputView(b.root); start(); // A changed; no call that returns the new root
+        selectWide(b); service.supplyInputView(b.root); start(); // A changed; create did not return B
         first.performClick(); // intentionally stronger than hit-testing a stale reference
         assertEquals(1, host.sent.size()); // already inert BEFORE another frame
-        frames(); untouched(a); assertKeys(b);
+        untouched(a); // the old slot was released, not just silenced by N no longer selecting A
+        frames(); assertKeys(b);
         Button second = key(b, "2"); sendKey(b, "2", .5f);
         callback("onFinishInputView", new Class<?>[] { boolean.class }, false);
         second.performClick(); first.performClick();
@@ -207,7 +169,7 @@ public class Ime60201Test {
         shown(); frames(); sendKey(b, "3", .5f);
         Button beforeHide = key(b, "3"); callback("onWindowHidden", NO_TYPES);
         beforeHide.performClick(); assertEquals(3, host.sent.size());
-        service.supplyInputView(a.root); shown(); frames();
+        selectWide(a); service.supplyInputView(a.root); shown(); frames();
         assertTrue(b.root.isAttachedToWindow());
         untouched(b); assertKeys(a); sendKey(a, "4", .5f);
         Button beforeDestroy = key(a, "4"); callback("onDestroy", NO_TYPES);
@@ -219,7 +181,7 @@ public class Ime60201Test {
 
     @Test public void floatingDoesNotMount() throws Throwable {
         loadCurrent(); host.isFloating = true;
-        Scene sc = ordinary(); open(sc); untouched(sc);
+        Scene sc = withNativeSide(ordinary()); open(sc); untouched(sc);
         host.isFloating = false; frames(); assertKeys(sc);
         Button prior = key(sc, "5");
         host.isFloating = true; prior.performClick(); // mode changed between frames
@@ -228,12 +190,22 @@ public class Ime60201Test {
 
     @Test public void insufficientWidthDoesNotMount() throws Throwable {
         loadCurrent();
-        Scene sc = new Scene(168, false, false); attach(sc, 0);
+        Scene narrow = new Scene(168, false, false); attach(narrow, 0);
+        open(narrow); untouched(narrow); hitOriginal(narrow, 0, 0);
+
+        // A real side panel that is just shy of three measured keycaps also stays native.
+        Scene sc = new Scene(WIDTH, false, false); attach(sc, HEADER + ROWS_HEIGHT + 8);
+        wideHeader(sc);
+        int needed = host.rows(sc.keyboard)[0].width() * 3;
+        View panel = nativePanel(sc, needed - 1);
         open(sc); untouched(sc); hitOriginal(sc, 0, 0);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+        lp.width = 232; lp.leftMargin = sc.width - lp.width; panel.setLayoutParams(lp);
+        frames(); assertKeys(sc); // changing ONLY the panel extent made this same root eligible
     }
 
     @Test public void multipleKeyboardsDoNotMount() throws Throwable {
-        loadCurrent(); Scene sc = ordinary();
+        loadCurrent(); Scene sc = withNativeSide(ordinary());
         // Ambiguity is about all keyboard surfaces, not just two instances of the accepted type.
         for (s extra : Arrays.asList(new S1ChineseT9Keyboard(activity), new s(activity))) {
             sc.area.addView(extra, frame(sc.width, ROWS_HEIGHT, 0, 0));
@@ -243,102 +215,267 @@ public class Ime60201Test {
     }
 
     @Test public void s8SubclassDoesNotMount() throws Throwable {
-        loadCurrent(); Scene sc = new Scene(WIDTH, true, false); attach(sc, 0);
+        loadCurrent(); Scene sc = withNativeSide(new Scene(WIDTH, true, false)); attach(sc, 0);
         open(sc); untouched(sc); hitOriginal(sc, 1, 1);
     }
 
     @Test public void inputAreaExcludesUnrelatedKeyboard() throws Throwable {
-        loadCurrent(); Scene sc = ordinary();
-        S1ChineseT9Keyboard outside = new S1ChineseT9Keyboard(activity);
-        // Visible sibling BEHIND the accepted input area; not owned by that subtree.
+        loadCurrent(); Scene sc = withNativeSide(ordinary());
+        Scene sibling = withNativeSide(new Scene(WIDTH, false, false));
+        S1ChineseT9Keyboard outside = sibling.keyboard;
+        sibling.area.removeView(outside);
+        // A visible, equally mountable sibling BEHIND the accepted input area.
         sc.root.addView(outside, 0, frame(WIDTH, ROWS_HEIGHT, 0, HEADER));
-        open(sc); assertKeys(sc); sendKey(sc, "6", .5f);
+        selectWide(sc); open(sc); assertKeys(sc); sendKey(sc, "6", .5f);
         assertEquals(1f, outside.getScaleX(), 0f);
-        sc.area.removeView(sc.keyboard); frames();
+        sc.area.removeView(sc.keyboard);
+        N.a.selected = outside; // even the host selection and top now match that sibling
+        frames();
         assertTrue(outside.isAttachedToWindow());
         assertTrue(addedButtons(sc).isEmpty()); // must not promote the unrelated keyboard
+        assertEquals(View.VISIBLE, sibling.nativePanel.getVisibility());
+        assertEquals(1, sibling.nativeSlot.getChildCount()); assertSame(sibling.nativePanel, sibling.nativeSlot.getChildAt(0));
         assertEquals(1f, outside.getScaleX(), 0f);
     }
 
     @Test public void returnedRootWaitsForAttachAndKeyboard() throws Throwable {
-        loadCurrent(); Scene sc = new Scene(WIDTH, false, false);
+        loadCurrent(); Scene sc = withNativeSide(new Scene(WIDTH, false, false));
         sc.area.removeView(sc.keyboard);
         assertFalse(sc.root.isAttachedToWindow());
         assertSame(sc.root, create(sc));
         attach(sc, 0); frames(); assertTrue(addedButtons(sc).isEmpty());
-        sc.area.addView(sc.keyboard, frame(WIDTH, ROWS_HEIGHT, 0, 0));
+        assertFalse(sc.keyboard.isAttachedToWindow()); assertEquals(View.VISIBLE, sc.nativePanel.getVisibility());
+        sc.area.addView(sc.keyboard, sc.keyboardParams);
         frames(); assertKeys(sc); sendKey(sc, "7", .5f);
         assertEquals(1, service.creates); assertEquals(0, service.starts); assertEquals(0, service.shows);
     }
 
     @Test public void layoutRecoveryRequiresImeRootAncestor() throws Throwable {
-        loadCurrent(); Scene unrelated = ordinary(); frames();
+        loadCurrent(); Scene unrelated = withNativeSide(ordinary()); frames();
         fireLayout(unrelated); frames(); untouched(unrelated);
-        Scene ime = new Scene(WIDTH, false, true); attach(ime, HEADER + ROWS_HEIGHT + 8); frames();
-        assertTrue(addedButtons(ime).isEmpty());
+        Scene ime = withNativeSide(new Scene(WIDTH, false, true));
+        attach(ime, HEADER + ROWS_HEIGHT + 8); frames(); untouched(ime);
         fireLayout(ime); frames(); assertKeys(ime); untouched(unrelated);
         sendKey(ime, "8", .5f);
         assertEquals(0, service.creates); assertEquals(0, service.starts); assertEquals(0, service.shows);
     }
 
     @Test public void serviceStillMountsIfDrawingHookRegistrationFails() throws Throwable {
-        hooks.reject="onLayout";loadCurrent();Scene sc=ordinary();
-        assertFalse(hooks.registered(layoutMethod()));create(sc);frames();assertKeys(sc);sendKey(sc,"2",.5f);
+        hooks.reject = "onLayout"; loadCurrent(); Scene sc = withNativeSide(ordinary());
+        assertFalse(hooks.registered(layoutMethod()));
+        create(sc); frames(); assertKeys(sc); sendKey(sc, "2", .5f);
     }
+
     @Test public void drawingStillMountsIfPartialServiceRegistrationRollsBack() throws Throwable {
-        hooks.reject="onWindowHidden";loadCurrent();Scene sc=new Scene(WIDTH,false,true);attach(sc,0);
+        hooks.reject = "onWindowHidden"; loadCurrent(); Scene sc = withNativeSide(new Scene(WIDTH, false, true));
+        attach(sc, 0);
         assertFalse(hooks.registered(WxHldService.class.getDeclaredMethod("onCreateInputView")));
-        assertTrue(hooks.registered(layoutMethod()));open(sc);assertTrue(addedButtons(sc).isEmpty());
-        fireLayout(sc);frames();assertKeys(sc);sendKey(sc,"8",.5f);
+        assertTrue(hooks.registered(layoutMethod())); open(sc); untouched(sc);
+        fireLayout(sc); frames(); assertKeys(sc); sendKey(sc, "8", .5f);
     }
 
     @Test public void invisibleCacheUsesSelectedIdentity() throws Throwable {
-        loadCurrent(); Scene sc=ordinary(); s cache=new s(activity);
-        sc.area.addView(cache,frame(0,0,0,0));host.modelSelection=sc.keyboard;
-        android.animation.LayoutTransition still=new android.animation.LayoutTransition();sc.area.setLayoutTransition(still);
-        open(sc);assertKeys(sc);sendKey(sc,"4",.5f);
-        assertSame(still,sc.area.getLayoutTransition());
+        loadCurrent(); Scene sc = withNativeSide(ordinary()); s cache = new s(activity);
+        sc.area.addView(cache, frame(0, 0, 0, 0));
+        android.animation.LayoutTransition still = new android.animation.LayoutTransition(); sc.area.setLayoutTransition(still);
+        open(sc); assertKeys(sc); sendKey(sc, "4", .5f);
+        assertSame(still, sc.area.getLayoutTransition());
         assertTrue(still.isTransitionTypeEnabled(android.animation.LayoutTransition.APPEARING));
         assertTrue(still.isTransitionTypeEnabled(android.animation.LayoutTransition.CHANGE_APPEARING));
-        host.modelSelection=cache;frames();untouched(sc);
+        Button stale = key(sc, "4"); N.a.selected = cache;
+        stale.performClick(); assertEquals(1, host.sent.size()); frames(); untouched(sc);
         assertTrue(still.isTransitionTypeEnabled(android.animation.LayoutTransition.DISAPPEARING));
-        sc.area.setLayoutTransition(null);
+        selectWide(sc); frames(); assertKeys(sc);
+        assertSame(still, sc.area.getLayoutTransition()); sc.area.setLayoutTransition(null);
     }
-    private com.tencent.wetype.plugin.hld.candidate.ImeCandidateView wideHeader(Scene sc){
-        var top=new com.tencent.wetype.plugin.hld.candidate.ImeCandidateView(activity);
-        top.setId(0x7f0900e7);sc.root.addView(top,frame(sc.width,HEADER,0,0));
-        var model=com.tencent.wetype.plugin.hld.model.N.a; model.top=top;model.selected=sc.keyboard;
-        host.wideRows=true;
-        top.gate=type->(Boolean)hooks.call(model.getClass().getDeclaredMethod("a2",int.class),model,type);
-        com.tencent.wetype.plugin.hld.utils.D0.a.widePredicate=top.gate;
+
+    private ImeCandidateView wideHeader(Scene sc) {
+        ImeCandidateView top = new ImeCandidateView(activity);
+        top.setId(0x7f0900e7); sc.root.addView(top, frame(sc.width, HEADER, 0, 0));
+        sc.wideTop = top;
+        host.wideRowSamples.put(sc.keyboard, new Rect[] { new Rect(125, 4, 179, 56), new Rect(65, 64, 119, 116),
+                new Rect(65, 124, 119, 176), new Rect(65, 184, 119, 236) });
+        top.gate = type -> (Boolean) hooks.call(N.class.getDeclaredMethod("a2", int.class), N.a, type);
+        selectWide(sc);
         return top;
     }
-    private View nativePanel(Scene sc,int width){
-        FrameLayout slot=new FrameLayout(activity);slot.setId(0x7f0903c3);
-        sc.keyboard.addView(slot,frame(sc.width,ROWS_HEIGHT,0,0));
-        View nativePanel=new com.tencent.wetype.plugin.hld.alternativet9.ImeAlternativeWordsPanel(activity);
-        slot.addView(nativePanel,frame(width,ROWS_HEIGHT,sc.width-width,0));return nativePanel;
+
+    private void selectWide(Scene sc) {
+        N.a.selected = sc.keyboard; N.a.top = sc.wideTop;
+        D0.a.widePredicate = sc.wideTop.gate;
     }
+
+    private View nativePanel(Scene sc, int width) {
+        FrameLayout slot = new FrameLayout(activity); slot.setId(0x7f0903c3);
+        sc.slotParams = frame(sc.width, ROWS_HEIGHT, 0, 0);
+        sc.keyboard.addView(slot, sc.slotParams);
+        View panel = new ImeAlternativeWordsPanel(activity);
+        sc.panelParams = frame(width, ROWS_HEIGHT, sc.width - width, 0);
+        slot.addView(panel, sc.panelParams);
+        sc.nativeSlot = slot; sc.nativePanel = panel;
+        return panel;
+    }
+
+    /** Structure and host model only. Discovery still requires a service event or the drawing callback. */
+    private Scene withNativeSide(Scene sc) { wideHeader(sc); nativePanel(sc, 232); return sc; }
+
     @Test public void wideSlotRoutesCandidatesOnlyWhileMounted() throws Throwable {
-        loadCurrent();Scene sc=ordinary();var top=wideHeader(sc);View panel=nativePanel(sc,232);
-        assertTrue(hooks.registered(com.tencent.wetype.plugin.hld.model.N.class.getDeclaredMethod("a2",int.class)));
-        open(sc);assertKeys(sc);assertEquals(View.INVISIBLE,panel.getVisibility());
-        top.w(new ArrayList<>(),0,false,false);assertTrue("S1 uses the host top presentation",top.rendered);
-        top.w(new ArrayList<>(),6,false,false);assertFalse("S8 is never reclassified",top.rendered);
-        top.f(new ArrayList<>(),null,new ArrayList<>(),null);assertTrue(top.rendered);
-        top.h(Collections.emptyList(),null,false,null);assertTrue(top.rendered);
-        assertTrue("unrelated caller still sees the native value",com.tencent.wetype.plugin.hld.utils.D0.a.b(0));
-        var model=com.tencent.wetype.plugin.hld.model.N.a;model.selected=null;
-        top.w(new ArrayList<>(),0,false,false);assertFalse("wrong selected keyboard",top.rendered);model.selected=sc.keyboard;
-        sendKey(sc,"7",.5f);longDot(sc);assertEquals(1,sc.keyboard.realignCount);
-        callback("onFinishInputView",new Class<?>[]{boolean.class},false);
-        assertEquals(View.VISIBLE,panel.getVisibility());assertTrue(addedButtons(sc).isEmpty());
-        top.w(new ArrayList<>(),0,false,false);assertFalse("native route immediately restored",top.rendered);
+        loadCurrent(); Scene sc = ordinary(); var top = wideHeader(sc); View panel = nativePanel(sc, 232);
+        assertTrue(hooks.registered(N.class.getDeclaredMethod("a2", int.class)));
+        open(sc); assertKeys(sc); assertEquals(View.INVISIBLE, panel.getVisibility());
+        top.w(new ArrayList<>(), 0, false, false); assertTrue("S1 uses the host top presentation", top.rendered);
+        top.w(new ArrayList<>(), 6, false, false); assertFalse("S8 is never reclassified", top.rendered);
+        top.f(new ArrayList<>(), null, new ArrayList<>(), null); assertTrue(top.rendered);
+        top.h(Collections.emptyList(), null, false, null); assertTrue(top.rendered);
+        assertTrue("unrelated caller still sees the native value", D0.a.b(0));
+        N.a.selected = null;
+        top.w(new ArrayList<>(), 0, false, false); assertFalse("wrong selected keyboard", top.rendered);
+        selectWide(sc); frames();
+        sendKey(sc, "7", .5f); longDot(sc); assertEquals(1, sc.keyboard.realignCount);
+        callback("onFinishInputView", new Class<?>[] { boolean.class }, false);
+        untouched(sc);
+        top.w(new ArrayList<>(), 0, false, false); assertFalse("native route immediately restored", top.rendered);
     }
+
     @Test public void smallOrUnreadySlotKeepsNativeRouting() throws Throwable {
-        loadCurrent();Scene sc=ordinary();var top=wideHeader(sc);View panel=nativePanel(sc,21);
-        open(sc);assertTrue(addedButtons(sc).isEmpty());assertEquals(View.VISIBLE,panel.getVisibility());
-        top.w(new ArrayList<>(),0,false,false);assertFalse(top.rendered);
+        loadCurrent(); Scene sc = ordinary(); var top = wideHeader(sc); nativePanel(sc, 21);
+        open(sc); untouched(sc);
+        top.w(new ArrayList<>(), 0, false, false); assertFalse(top.rendered);
+    }
+
+    // A 560-pixel S1 fits the 3.0.0 sibling bank in BOTH cases. Only the host hierarchy changes.
+    @Test @Config(qualifiers = "w900dp-h600dp-land-mdpi")
+    public void roomyOuterScreenKeepsNativeNineKeys() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); open(sc);
+        assertEquals("OUTER_SCREEN_MUST_KEEP_NATIVE_9_KEYS",0,addedButtons(sc).size());
+        untouched(sc);
+        for(int r=0;r<3;r++) for(int c=0;c<3;c++) hitOriginal(sc,r,c);
+        tapView(sc,sc.tool); tapView(sc,sc.candidate); tapView(sc,sc.suggestion);
+        assertEquals(9,sc.originalHits.size()); assertEquals(1,sc.tools); assertEquals(1,sc.candidates);
+        assertEquals(1,sc.suggestions); assertTrue(host.sent.isEmpty());
+        int w=sc.keyboard.getWidth(), h=sc.keyboard.getHeight();
+        wideHeader(sc); nativePanel(sc,232); frames(); assertKeys(sc);
+        assertEquals(w,sc.keyboard.getWidth()); assertEquals(h,sc.keyboard.getHeight());
+        assertEquals(1,service.creates); assertTrue(sc.keyboard.getMatrix().isIdentity());
+    }
+
+    @Test public void sameRootTemplateWithdrawalRevokesTapHoldAndCandidateRoute() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); var top=wideHeader(sc); View panel=nativePanel(sc,232);
+        FrameLayout slot=(FrameLayout)panel.getParent(); ViewGroup.LayoutParams saved=slot.getLayoutParams();
+        open(sc); assertKeys(sc); Button number=key(sc,"7"), dot=key(sc,".");
+        Object token=sc.keyboard.getWindowToken(); int w=sc.keyboard.getWidth(),h=sc.keyboard.getHeight();
+        sc.keyboard.removeView(slot); // host switched to single-column; no window/configuration callback
+        top.w(new ArrayList<>(),0,false,false); assertFalse("return to host routing immediately",top.rendered);
+        number.performClick(); dot.performLongClick(); assertEquals(0,sc.keyboard.realignCount); assertTrue(host.sent.isEmpty());
+        frames(); assertTrue(addedButtons(sc).isEmpty()); assertTrue(sc.keyboard.getMatrix().isIdentity());
+        assertSame(token,sc.keyboard.getWindowToken()); assertSame(sc.area,sc.keyboard.getParent());
+        assertEquals(w,sc.keyboard.getWidth()); assertEquals(h,sc.keyboard.getHeight());
+        assertEquals(View.VISIBLE,panel.getVisibility()); assertSame(slot,panel.getParent());
+        sc.keyboard.addView(slot,saved); frames(); assertKeys(sc); assertNotSame(number,key(sc,"7"));
+        number.performClick(); dot.performLongClick(); assertTrue(host.sent.isEmpty()); assertEquals(0,sc.keyboard.realignCount);
+        top.w(new ArrayList<>(),0,false,false); assertTrue(top.rendered); sendKey(sc,"7",.8f);
+        assertEquals(1,service.creates); assertEquals(1,service.starts); assertEquals(1,service.shows);
+    }
+
+    @Test public void movingSharedPanelOutOfAttachedSlotRestoresNativeRoute() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); var top=wideHeader(sc); View panel=nativePanel(sc,232);
+        FrameLayout slot=(FrameLayout)panel.getParent(), elsewhere=new FrameLayout(activity);
+        sc.root.addView(elsewhere,frame(1,1,0,0)); ViewGroup.LayoutParams saved=panel.getLayoutParams();
+        open(sc); assertKeys(sc); Button old=key(sc,"0"), dot=key(sc,".");
+        slot.removeView(panel); elsewhere.addView(panel,frame(1,1,0,0)); // same slot ID, keyboard, width and window
+        top.f(new ArrayList<>(),null,new ArrayList<>(),null); assertFalse(top.rendered);
+        old.performClick(); dot.performLongClick(); assertTrue(host.sent.isEmpty()); assertEquals(0,sc.keyboard.realignCount);
+        frames(); assertTrue(addedButtons(sc).isEmpty()); assertEquals(0,slot.getChildCount());
+        assertSame(sc.keyboard,slot.getParent()); assertSame(elsewhere,panel.getParent()); assertEquals(View.VISIBLE,panel.getVisibility());
+        elsewhere.removeView(panel); slot.addView(panel,saved); frames(); assertKeys(sc);
+        old.performClick(); dot.performLongClick(); assertTrue(host.sent.isEmpty()); assertEquals(0,sc.keyboard.realignCount);
+        top.h(Collections.emptyList(),null,false,null); assertTrue(top.rendered); sendKey(sc,"0",.3f);
+        assertEquals(1,service.creates);
+    }
+
+    @Test public void anEmptyOrLookalikeSlotNeverActivates() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); var top=wideHeader(sc);
+        View p=nativePanel(sc,232); FrameLayout slot=(FrameLayout)p.getParent(); slot.removeView(p);
+        open(sc); assertTrue(addedButtons(sc).isEmpty()); top.w(new ArrayList<>(),0,false,false); assertFalse(top.rendered);
+        FrameLayout lookalike=new FrameLayout(activity); slot.addView(lookalike,frame(232,ROWS_HEIGHT,sc.width-232,0));
+        lookalike.addView(p,frame(232,ROWS_HEIGHT,0,0)); frames(); assertTrue(addedButtons(sc).isEmpty());
+        assertEquals(View.VISIBLE,p.getVisibility()); assertSame(lookalike,p.getParent());
+        lookalike.removeView(p); slot.removeView(lookalike); slot.addView(p,frame(232,ROWS_HEIGHT,sc.width-232,0));
+        frames(); assertKeys(sc); assertEquals(View.INVISIBLE,p.getVisibility());
+    }
+
+    @Test public void drawingRecoveryAlsoWaitsForTheHostsSidePanel() throws Throwable {
+        loadCurrent(); Scene sc=new Scene(WIDTH,false,true); attach(sc,0); frames(); fireLayout(sc); frames();
+        untouched(sc); var top=wideHeader(sc); View panel=nativePanel(sc,232); frames(); assertKeys(sc);
+        Button stale=key(sc,"8"); ((ViewGroup)panel.getParent()).removeView(panel);
+        top.w(new ArrayList<>(),0,false,false); assertFalse(top.rendered); stale.performClick(); frames();
+        assertTrue(host.sent.isEmpty()); assertTrue(addedButtons(sc).isEmpty()); assertTrue(sc.keyboard.getMatrix().isIdentity());
+        assertEquals(0,service.creates); assertEquals(0,service.starts); assertEquals(0,service.shows);
+    }
+
+    @Test public void replacementKeepsAllNineHostKeysAndTopTargetsTouchable() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); wideHeader(sc); nativePanel(sc,232); open(sc); assertKeys(sc);
+        for(String label:LABELS) sendKey(sc,label,.15f);
+        for(int r=0;r<3;r++) for(int c=0;c<3;c++) hitOriginal(sc,r,c);
+        tapView(sc,sc.tool); tapView(sc,sc.candidate); tapView(sc,sc.suggestion);
+        assertEquals(12,host.sent.size()); assertEquals(9,sc.originalHits.size()); assertEquals(1,sc.tools);
+        assertEquals(1,sc.candidates); assertEquals(1,sc.suggestions); assertTrue(sc.keyboard.getMatrix().isIdentity());
+        assertSame(sc.area,sc.keyboard.getParent()); assertKeys(sc);
+    }
+
+    @Test public void movingNativePanelToLeftRebuildsOneBankWithoutMirroringKeys() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); wideHeader(sc); View p=nativePanel(sc,232); open(sc); assertKeys(sc);
+        Button old=key(sc,"2"); var nativeSide=com.tencent.wetype.plugin.hld.utils.D0.a;
+        assertTrue(bounds(old,sc.root).left>sc.width/2f); boolean before=nativeSide.left;
+        longDot(sc); assertEquals(!before,nativeSide.left); assertEquals(1,sc.keyboard.realignCount);
+        // The real S1 realigns its own template. The fixture repositions that same native panel and its rows.
+        for(Rect row:host.wideRowSamples.get(sc.keyboard)) row.offset(260,0);
+        p.setLayoutParams(frame(232,ROWS_HEIGHT,0,0)); frames(); frames();
+        assertKeys(sc); assertTrue(bounds(key(sc,"3"),sc.root).right<sc.width/2f); assertTrue(sc.keyboard.getMatrix().isIdentity());
+        old.performClick(); assertTrue(host.sent.isEmpty()); host.composing=true;
+        for(String label:LABELS) sendKey(sc,label,.85f); assertEquals(12,host.sent.size());
+        assertEquals(Boolean.TRUE,host.sent.get(11).composingAtDelete());
+    }
+
+    @Test public void withdrawingPanelMidGestureDoesNotSendOrReplayIt() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); wideHeader(sc); View p=nativePanel(sc,232); open(sc); assertKeys(sc);
+        List<Integer> originalEvents=new ArrayList<>(); sc.keyboard.setOnTouchListener((v,e)->{originalEvents.add(e.getActionMasked());return true;});
+        RectF cell=bounds(key(sc,"5"),sc.root); long down=SystemClock.uptimeMillis();
+        event(sc.root,down,MotionEvent.ACTION_DOWN,cell.centerX(),cell.centerY());
+        p.setVisibility(View.GONE);
+        event(sc.root,down,MotionEvent.ACTION_UP,cell.centerX(),cell.centerY()); frames();
+        assertTrue(host.sent.isEmpty()); assertTrue(originalEvents.isEmpty()); assertTrue(addedButtons(sc).isEmpty());
+    }
+
+    @Test public void firstDownAfterHostWithdrawsPanelPassesThroughEvenInsideOldBank() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); wideHeader(sc); View p=nativePanel(sc,232); open(sc);
+        List<Integer> received=new ArrayList<>(); List<Long> gestureTimes=new ArrayList<>();
+        sc.keyboard.setOnTouchListener((v,e)->{received.add(e.getActionMasked());gestureTimes.add(e.getDownTime());return true;});
+        for(int sample=0;sample<2;sample++) {
+            assertKeys(sc); RectF a=bounds(key(sc,"1"),sc.root), b=bounds(key(sc,"2"),sc.root);
+            float x=sample==0?a.centerX():(a.right+b.left)/2f, y=a.centerY();
+            p.setVisibility(View.GONE); // first observer is the Android touch dispatcher, NOT w(), live(), or pre-draw
+            long down=SystemClock.uptimeMillis(); event(sc.root,down,MotionEvent.ACTION_DOWN,x,y);
+            assertEquals("the original S1 must receive the very same DOWN",Collections.singletonList(MotionEvent.ACTION_DOWN),received);
+            event(sc.root,down,MotionEvent.ACTION_UP,x,y);
+            assertEquals(Arrays.asList(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP),received);
+            assertEquals(Arrays.asList(down,down),gestureTimes); assertTrue(host.sent.isEmpty());
+            received.clear(); gestureTimes.clear(); frames(); assertTrue(addedButtons(sc).isEmpty()); assertEquals(View.GONE,p.getVisibility());
+            p.setVisibility(View.VISIBLE); frames();
+        }
+        assertKeys(sc); assertEquals(1,service.creates);
+    }
+
+    @Test public void aHostHiddenSideStaysNativeUntilVisibleAgain() throws Throwable {
+        loadCurrent(); Scene sc=ordinary(); var top=wideHeader(sc); View p=nativePanel(sc,232);
+        p.setVisibility(View.INVISIBLE); open(sc); assertTrue(addedButtons(sc).isEmpty());
+        top.w(new ArrayList<>(),0,false,false); assertFalse(top.rendered); assertEquals(View.INVISIBLE,p.getVisibility());
+        p.setVisibility(View.VISIBLE); frames(); assertKeys(sc); Button stale=key(sc,"4");
+        p.setVisibility(View.GONE); // references and ID still present; this is NOT an occupied native side
+        top.h(Collections.emptyList(),null,false,null); assertFalse(top.rendered); stale.performClick(); assertTrue(host.sent.isEmpty());
+        frames(); assertTrue(addedButtons(sc).isEmpty()); assertEquals(View.GONE,p.getVisibility());
+        p.setVisibility(View.VISIBLE); frames(); assertKeys(sc); stale.performClick(); assertTrue(host.sent.isEmpty());
+        top.w(new ArrayList<>(),0,false,false); assertTrue(top.rendered);
     }
 
     private void loadCurrent() { load(APP, PROCESS, VERSION, CODE, ARCHIVE); }
@@ -406,7 +543,7 @@ public class Ime60201Test {
     }
 
     private void expectNoRegistration() throws Throwable {
-        Scene sc = ordinary(); open(sc);
+        Scene sc = withNativeSide(ordinary()); open(sc);
         assertEquals(1, service.creates); assertEquals(1, service.starts); assertEquals(1, service.shows);
         untouched(sc); hitOriginal(sc, 0, 1);
         assertTrue(hooks.table.isEmpty());
@@ -418,10 +555,11 @@ public class Ime60201Test {
         // This is the root-context PackageManager gate, NOT a failed archive check/empty registration.
         assertTrue(hooks.registered(WxHldService.class.getDeclaredMethod("onCreateInputView")));
         assertEquals(Collections.singletonList(ARCHIVE), checkedArchives);
-        Scene sc = ordinary(); open(sc); untouched(sc); hitOriginal(sc, 1, 1);
+        Scene sc = withNativeSide(ordinary()); open(sc); untouched(sc); hitOriginal(sc, 1, 1);
         assertEquals(1, service.creates); assertEquals(1, service.starts); assertEquals(1, service.shows);
     }
 
+    /** Same roomy dimensions as the native two-column fixture, but no native side or model setup. */
     private Scene ordinary() {
         Scene sc = new Scene(WIDTH, false, false); attach(sc, 0); return sc;
     }
@@ -453,14 +591,19 @@ public class Ime60201Test {
 
     private static void idle(long ms) { shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS); }
 
-    /** Only the ordinary IME: no pre-existing side pad. Both header targets belong to the host. */
+    /** Start with the ordinary host IME. Only the wide fixture adds a host header and native side panel. */
     private final class Scene {
         final int width;
         final FrameLayout root, area = new FrameLayout(activity), top = new FrameLayout(activity);
         final S1ChineseT9Keyboard keyboard;
+        final FrameLayout.LayoutParams keyboardParams;
         final HostButton tool = new HostButton(activity), candidate = new HostButton(activity),
                 suggestion = new HostButton(activity);
         final List<Integer> originalHits = new ArrayList<>();
+        ImeCandidateView wideTop;
+        FrameLayout nativeSlot;
+        View nativePanel;
+        FrameLayout.LayoutParams slotParams, panelParams;
         int downKey = -1, tools, candidates, suggestions;
 
         Scene(int width, boolean s8, boolean imeRoot) {
@@ -470,7 +613,8 @@ public class Ime60201Test {
             area.setId(AREA_ID);
             root.addView(top, frame(width, HEADER, 0, 0));
             root.addView(area, frame(width, ROWS_HEIGHT, 0, HEADER));
-            area.addView(keyboard, frame(width, ROWS_HEIGHT, 0, 0));
+            keyboardParams = frame(width, ROWS_HEIGHT, 0, 0);
+            area.addView(keyboard, keyboardParams);
             keyboard.setOnTouchListener((v, e) -> {
                 int code = originalAt(v, (int) e.getX(), (int) e.getY());
                 switch (e.getActionMasked()) {
@@ -506,16 +650,16 @@ public class Ime60201Test {
         HostButton(Context c) { super(c); setFocusable(false); }
     }
 
-    // Actual keycap rectangles in the host's *unscaled local pixels*. Never supplied to a mount helper.
+    // Ordinary host keycap rectangles in *unscaled local pixels*. Never supplied to a mount helper.
     private static Rect cap(View keyboard, int row, int column) {
         int pitch = keyboard.getWidth() / 6, h = keyboard.getHeight() / 4;
         int x = (keyboard.getWidth() - 3 * pitch) / 2 + column * pitch;
         return new Rect(x + 4, row * h + 4, x + pitch - 4, (row + 1) * h - 4);
     }
 
-    private static int originalAt(View keyboard, int x, int y) {
+    private int originalAt(View keyboard, int x, int y) {
         for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++)
-            if (cap(keyboard, r, c).contains(x, y)) return r * 3 + c;
+            if (host.keyCap(keyboard, r, c).contains(x, y)) return r * 3 + c;
         return -1;
     }
 
@@ -523,14 +667,24 @@ public class Ime60201Test {
 
     private static final class HostDouble implements HostApi {
         final List<Press> sent = new ArrayList<>();
-        boolean composing, isFloating, wideRows;
-        View modelSelection;
-        @Override public View selected(){return modelSelection;}
+        final Map<View, Rect[]> wideRowSamples = new HashMap<>();
+        boolean composing, isFloating;
+        @Override public View selected() { return N.a.p0(); }
         @Override public Class<?> keyboardClass() { return S1ChineseT9Keyboard.class; }
         @Override public boolean floating() { return isFloating; }
+        Rect keyCap(View keyboard, int row, int column) {
+            Rect[] samples = wideRowSamples.get(keyboard);
+            if (samples == null) return cap(keyboard, row, column);
+            // Wide samples: key_2 is the middle cap, key_4/key_7 are the first column.
+            Rect r = new Rect(samples[row]);
+            r.offset((column - (row == 0 ? 1 : 0)) * (samples[0].left - samples[1].left), 0);
+            return r;
+        }
         @Override public Rect[] rows(View keyboard) {
             // Deliberately even answers for S8: a rejection cannot be manufactured by this fake.
-            if(wideRows)return new Rect[]{new Rect(125,4,179,56),new Rect(65,64,119,116),new Rect(65,124,119,176),new Rect(65,184,119,236)};
+            Rect[] samples = wideRowSamples.get(keyboard);
+            if (samples != null) return new Rect[] { new Rect(samples[0]), new Rect(samples[1]),
+                    new Rect(samples[2]), new Rect(samples[3]) };
             return new Rect[] { cap(keyboard, 0, 0), cap(keyboard, 1, 1),
                     cap(keyboard, 2, 2), cap(keyboard, 3, 2) };
         }
@@ -559,7 +713,13 @@ public class Ime60201Test {
     }
 
     private static void assertKeys(Scene sc) {
+        assertNotNull("expected native side for a mounted keyboard", sc.nativeSlot);
+        assertSame(sc.keyboard, sc.nativeSlot.getParent()); assertSame(sc.nativeSlot, sc.nativePanel.getParent());
+        assertEquals(View.INVISIBLE, sc.nativePanel.getVisibility());
+        assertKeyboardGeometry(sc);
         assertEquals("one pad only, including invisible buttons", 12, addedButtons(sc).size());
+        List<Button> inSlot = new ArrayList<>(); collect(sc.nativeSlot, inSlot);
+        assertEquals("all twelve buttons are in the host slot, not beside S1", 12, inSlot.size());
         List<Button> buttons = visibleNumericButtons(sc);
         assertEquals(12, buttons.size());
         HashSet<String> labels = new HashSet<>();
@@ -572,15 +732,31 @@ public class Ime60201Test {
         throw new AssertionError("Missing attached key: " + label);
     }
 
+    private static void assertKeyboardGeometry(Scene sc) {
+        assertSame(sc.area, sc.keyboard.getParent()); assertSame(sc.keyboardParams, sc.keyboard.getLayoutParams());
+        assertTrue(sc.keyboard.isShown());
+        assertEquals(sc.width, sc.keyboard.getWidth()); assertEquals(ROWS_HEIGHT, sc.keyboard.getHeight());
+        assertEquals(new RectF(0, HEADER, sc.width, HEADER + ROWS_HEIGHT), bounds(sc.keyboard, sc.root));
+        assertEquals(1f, sc.keyboard.getAlpha(), 0f); assertTrue(sc.keyboard.getMatrix().isIdentity());
+        assertNull(sc.keyboard.getClipBounds());
+    }
+
     private static void untouched(Scene sc) {
         assertTrue(sc.root.isAttachedToWindow());
         assertTrue("no custom buttons, even hidden ones", addedButtons(sc).isEmpty());
-        assertSame(sc.area, sc.keyboard.getParent()); assertTrue(sc.keyboard.isShown());
-        assertEquals(0, sc.keyboard.getChildCount());
+        assertKeyboardGeometry(sc);
+        if (sc.nativeSlot == null) {
+            assertEquals("ordinary S1 stays empty", 0, sc.keyboard.getChildCount());
+        } else {
+            // Compare to the objects installed by the host fixture, not whatever findViewById returns now.
+            assertEquals(1, sc.keyboard.getChildCount()); assertSame(sc.nativeSlot, sc.keyboard.getChildAt(0));
+            assertSame(sc.keyboard, sc.nativeSlot.getParent()); assertSame(sc.slotParams, sc.nativeSlot.getLayoutParams());
+            assertTrue(sc.nativeSlot.isShown());
+            assertEquals(1, sc.nativeSlot.getChildCount()); assertSame(sc.nativePanel, sc.nativeSlot.getChildAt(0));
+            assertSame(sc.nativeSlot, sc.nativePanel.getParent()); assertSame(sc.panelParams, sc.nativePanel.getLayoutParams());
+            assertEquals(View.VISIBLE, sc.nativePanel.getVisibility()); assertTrue(sc.nativePanel.isShown());
+        }
         for (int i = 0; i < sc.area.getChildCount(); i++) assertTrue(sc.area.getChildAt(i) instanceof s);
-        assertEquals(sc.width, sc.keyboard.getWidth()); assertEquals(ROWS_HEIGHT, sc.keyboard.getHeight());
-        assertEquals(1f, sc.keyboard.getAlpha(), 0f); assertTrue(sc.keyboard.getMatrix().isIdentity());
-        assertNull(sc.keyboard.getClipBounds());
         assertTrue(sc.top.isShown()); assertTrue(sc.tool.isShown());
     }
 
@@ -595,53 +771,8 @@ public class Ime60201Test {
         return map(child, new RectF(0, 0, child.getWidth(), child.getHeight()), receiver);
     }
 
-    private static void assertLeft(Scene sc) {
-        assertTrue("numeric side must be left", bounds(key(sc, "3"), sc.root).right <= bounds(sc.keyboard, sc.root).left + 1f);
-    }
-
-    private static void assertRight(Scene sc) {
-        assertTrue("numeric side must be right", bounds(key(sc, "1"), sc.root).left >= bounds(sc.keyboard, sc.root).right - 1f);
-    }
-
-    private void exerciseSide(Scene sc, boolean left) {
-        assertKeys(sc);
-        if (left) assertLeft(sc); else assertRight(sc);
-        RectF board = bounds(sc.keyboard, sc.root);
-        int original = sc.originalHits.size(), sent = host.sent.size();
-        for (int i = 0; i < LABELS.size(); i++) {
-            String label = LABELS.get(i); int r = i / 3, c = i % 3;
-            RectF cell = bounds(key(sc, label), sc.root);
-            RectF hostCap = map(sc.keyboard, new RectF(cap(sc.keyboard, r, c)), sc.root);
-            assertEquals(hostCap.width(), cell.width(), 1.1f);
-            assertEquals(hostCap.top, cell.top, 1f); assertEquals(hostCap.bottom, cell.bottom, 1f);
-            assertTrue(cell.top >= HEADER && cell.left >= 0f && cell.right <= sc.width + 1f);
-            assertTrue(left ? cell.right <= board.left + 1f : cell.left >= board.right - 1f);
-            if (c > 0) assertTrue(bounds(key(sc, LABELS.get(i - 1)), sc.root).right < cell.left);
-            sendKey(sc, label, (i % 2 == 0) ? .10f : .90f); // off-center near alternating horizontal edges
-        }
-        assertEquals(original, sc.originalHits.size()); assertEquals(sent + 12, host.sent.size());
-        RectF one = bounds(key(sc, "1"), sc.root), two = bounds(key(sc, "2"), sc.root);
-        RectF three = bounds(key(sc, "3"), sc.root), four = bounds(key(sc, "4"), sc.root);
-        tap(sc, (one.right + two.left) / 2f, one.centerY()); // column gutter
-        tap(sc, one.centerX(), (one.bottom + four.top) / 2f); // row gutter
-        tap(sc, left ? (three.right + board.left) / 2f : (board.right + one.left) / 2f, one.centerY());
-        assertEquals(sent + 12, host.sent.size()); assertEquals(original, sc.originalHits.size());
-        assertFalse(sc.candidate.isShown()); assertFalse(sc.suggestion.isShown());
-        for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) hitOriginal(sc, r, c);
-        frames(); assertTrue(sc.candidate.isShown()); assertFalse(sc.suggestion.isShown());
-        int tools = sc.tools, candidates = sc.candidates, suggestions = sc.suggestions;
-        tapView(sc, sc.tool); tapView(sc, sc.candidate); frames();
-        assertEquals(tools + 1, sc.tools); assertEquals(candidates + 1, sc.candidates);
-        assertEquals(View.GONE, sc.candidate.getVisibility()); assertTrue(sc.suggestion.isShown());
-        tapView(sc, sc.suggestion); frames();
-        assertEquals(suggestions + 1, sc.suggestions);
-        assertFalse(sc.candidate.isShown()); assertFalse(sc.suggestion.isShown());
-        assertEquals(original + 9, sc.originalHits.size()); assertEquals(sent + 12, host.sent.size());
-        assertKeys(sc);
-    }
-
     private void hitOriginal(Scene sc, int r, int c) {
-        RectF cap = map(sc.keyboard, new RectF(cap(sc.keyboard, r, c)), sc.root);
+        RectF cap = map(sc.keyboard, new RectF(host.keyCap(sc.keyboard, r, c)), sc.root);
         int n = sc.originalHits.size(), sent = host.sent.size();
         tap(sc, cap.centerX(), cap.centerY());
         assertEquals(n + 1, sc.originalHits.size()); assertEquals(Integer.valueOf(3 * r + c), sc.originalHits.get(n));

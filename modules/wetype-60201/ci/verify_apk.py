@@ -1,4 +1,5 @@
-"""Check the signed APK itself, including defined classes in every DEX (not substring matches)."""
+"""Check the signed APK itself, including definitions and type references in every DEX."""
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -35,7 +36,7 @@ def check_manifest(apk):
     m = ET.fromstring(decoded)
     a = '{http://schemas.android.com/apk/res/android}'
     require(m.tag == 'manifest' and m.get('package') == 'local.wetype.gridfont', 'Wrong application ID')
-    require(m.get(a + 'versionName') == '3.0.0-60201' and int(m.attrib[a + 'versionCode'], 0) == 15,
+    require(m.get(a + 'versionName') == '3.0.1-60201' and int(m.attrib[a + 'versionCode'], 0) == 16,
             'Wrong signed version')
     apps = m.findall('application')
     require(len(apps) == 1 and all(apps[0].get(a + k, 'false') == 'false' for k in ('debuggable', 'testOnly')),
@@ -120,6 +121,12 @@ def check_code(apk):
             types.update(type_ids)
 
     require(ENTRY in defined, 'Xposed entry is listed but not defined by the release DEX')
+    require(NAMESPACE + b'SlotBoard;' in defined, 'Native-slot implementation not defined in release DEX')
+    # type_ids includes owners, field/method types, bytecode type operands and arrays' element types.
+    # family() also rejects nested, anonymous and D8 synthetic classes, even reference-only entries.
+    forbidden = {NAMESPACE + b'SplitBoard;', NAMESPACE + b'InnerScreen;'}
+    retired = {t for t in defined | types if family(t) in forbidden}
+    require(not retired, f'Forced ordinary partition or physical-screen policy in release DEX: {sorted(retired)}')
     legacy = {t for t in types if family(t) in OLD_IMPLEMENTATIONS or
               (t.startswith(b'Llocal/wetype/gridfont/') and not t.startswith(NAMESPACE))}
     require(not legacy, f'Old/unversioned implementation descriptors in release DEX: {sorted(legacy)}')
@@ -136,3 +143,10 @@ if __name__ == '__main__':
     apk = Path(sys.argv[1]).resolve(strict=True)
     check_manifest(apk)
     check_code(apk)
+    with apk.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    evidence = f'Verified signed APK `{apk.name}` ({apk.stat().st_size} bytes), SHA-256 `{digest}`.'
+    print(evidence)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+            print(evidence, file=summary)

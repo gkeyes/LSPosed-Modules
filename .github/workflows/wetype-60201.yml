@@ -15,20 +15,33 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
         working-directory: modules/wetype-60201
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the current release commit
+        uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /modules/wetype-60201/
-      - uses: actions/setup-java@v4
+      - name: Check out the pinned 3.0.0 baseline
+        uses: actions/checkout@v4
+        with:
+          ref: f001f1b41d35ec6c0ca58ca050c20383068491fb
+          path: .wetype-300-baseline
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /modules/wetype-60201/
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
@@ -41,30 +54,43 @@ jobs:
           [[ -n "$platform" ]] || { echo 'Missing Android SDK platform 37' >&2; exit 1; }
           "$manager" --sdk_root="$ANDROID_HOME" --channel=3 "$platform" 'build-tools;36.0.0'
           test -f "$ANDROID_HOME/${platform/;/\/}/android.jar"
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle 9.6.0
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
           cache-disabled: true
           dependency-graph: disabled
-      - name: Require exact 0-of-12 XML failure on the one-line-disabled copy
-        id: red
-        run: python3 -B ci/test_gate.py red
-      - name: Run testDebugUnitTest and assembleRelease on the unchanged original
+      - name: Red 1 - wide template, registration off (12 expected, 0 actual)
+        id: registration
+        run: python3 -B ci/test_gate.py red-registration
+      - name: Baseline - run all 55 original 3.0.0 JVM tests (no APK)
+        id: baseline
+        run: python3 -B ci/test_gate.py baseline-55
+      - name: Red 2 - pinned 3.0.0 with exact current IME test (0 expected, 12 actual)
+        id: outer
         env:
-          RED_SOURCE_SHA: ${{ steps.red.outputs.source_sha }}
-          RED_FIXTURE_SHA: ${{ steps.red.outputs.fixture_sha }}
+          REGISTRATION_SOURCE_SHA: ${{ steps.registration.outputs.source_sha }}
+          REGISTRATION_IME_SHA: ${{ steps.registration.outputs.ime_sha }}
+          BASELINE_PRODUCTION_SHA: ${{ steps.baseline.outputs.production_sha }}
+        run: python3 -B ci/test_gate.py red-outer
+      - name: Green - current required JVM tests and assemble 3.0.1 release
+        env:
+          REGISTRATION_SOURCE_SHA: ${{ steps.registration.outputs.source_sha }}
+          REGISTRATION_IME_SHA: ${{ steps.registration.outputs.ime_sha }}
+          OUTER_IME_SHA: ${{ steps.outer.outputs.ime_sha }}
         run: python3 -B ci/test_gate.py green
-      - name: Sign and verify the only release APK
+      - name: Sign and verify the only 3.0.1 release APK
         env:
           KEYSTORE: ${{ secrets.WETYPE_RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.WETYPE_RELEASE_STORE_PASSWORD }}
           EXPECTED: ${{ vars.WETYPE_RELEASE_CERT_SHA256 }}
         run: bash ci/sign-release.sh
-      - uses: actions/upload-artifact@v4
+      - name: Upload the signed 3.0.1 APK and SHA-256 evidence
+        uses: actions/upload-artifact@v4
         with:
           name: wetype-60201-release
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/wetype-60201-release/wetype-gridfont-3.0.0-60201.apk
+            ${{ runner.temp }}/wetype-60201-release/wetype-gridfont-3.0.1-60201.apk
             ${{ runner.temp }}/wetype-60201-release/SHA256SUMS.txt
             ${{ runner.temp }}/wetype-60201-release/SIGNING-CERT-SHA256.txt

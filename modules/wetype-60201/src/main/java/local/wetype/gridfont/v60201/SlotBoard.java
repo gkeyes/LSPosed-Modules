@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -43,12 +44,13 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
     private final int[] kxy = new int[2], sxy = new int[2], xy = new int[2];
     private final Rect tmp = new Rect();
     private ViewTreeObserver tree;
-    private SplitBoard.Keys actions;
+    interface Keys { boolean current(); void tap(String label); void swap(); }
+    private Keys actions;
     private volatile boolean revoked;
     private boolean cleaned, watching, hidOriginal;
 
     /** UI thread. A null route means no permission to install, not a disabled replacement panel. */
-    static SlotBoard show(SlotBoard previous, View keyboard, FrameLayout slot, Rect[] rows, SplitBoard.Keys actions) {
+    static SlotBoard show(SlotBoard previous, View keyboard, FrameLayout slot, Rect[] rows, Keys actions) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             if (previous != null) previous.remove();
             return null;
@@ -87,6 +89,28 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
         pad = new Pad(slot.getContext(), p.x, p.y);
     }
 
+    /** The host chooses the template. A wide window, a sideways phone or an empty zd is not a panel.
+     * Look only at direct children, never inside a candidate list. A mounted original is INVISIBLE
+     * because of our own lease; show()/live() check ownership, visibility and usable geometry. */
+    static FrameLayout templateSlot(View k) {
+        if (!(k instanceof ViewGroup group)) return null;
+        FrameLayout found = null;
+        for (int i = 0; i < group.getChildCount(); ++i) {
+            View v = group.getChildAt(i);
+            if (v.getId() != SLOT_ID) continue;
+            if (found != null || v.getClass() != FrameLayout.class) return null;
+            found = (FrameLayout)v;
+        }
+        if (found == null || !found.isShown()) return null;
+        View side = original(found);
+        return side != null && side.getVisibility() != View.GONE ? found : null;
+    }
+
+    boolean forTemplate(View k, FrameLayout frame) {
+        return !revoked && k == keyboard && frame == slot && original.getParent() == slot
+                && original.getVisibility() == View.INVISIBLE;
+    }
+
     private static boolean directSlot(ViewGroup k, FrameLayout slot) {
         if (slot.getId() != SLOT_ID || slot.getParent() != k) return false;
         int count = 0;
@@ -111,7 +135,7 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
                 && v.getWidth() == v.getMeasuredWidth() && v.getHeight() == v.getMeasuredHeight();
     }
 
-    private boolean install(SplitBoard.Keys route) {
+    private boolean install(Keys route) {
         if (!stage(false)) return false;
         makeButtons();
         pad.measure(exact(plan.w), exact(plan.h));
@@ -231,11 +255,17 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
     private static int exact(int n) { return View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY); }
 
     /** Only our view is positioned. The next real FrameLayout pass may use padding/foreground insets/RTL. */
-    private static final class Pad extends FrameLayout {
+    private final class Pad extends FrameLayout {
         final int x, y;
         Pad(Context context, int x, int y) {
             super(context); this.x = x; this.y = y;
             setClickable(true); setFocusable(false); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            // Host can withdraw its panel between two frames. Decline a NEW gesture at our own
+            // boundary so Android can deliver the same DOWN to the host; never replay an event.
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && !acceptDown()) return false;
+            return super.dispatchTouchEvent(event);
         }
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             super.onLayout(changed, l, t, r, b);
@@ -271,6 +301,15 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
         }
     }
 
+    private boolean acceptDown() {
+        if (revoked || actions == null || Looper.myLooper() != Looper.getMainLooper()) return false;
+        try { if (actions.current() && stage(true) && controlsFit()) return true; }
+        catch (RuntimeException changedDuringDispatch) { /* hand this DOWN back unchanged */ }
+        // Disable and restore immediately; don't change the parent's child array mid-dispatch.
+        release(true);
+        return false;
+    }
+
     private void send(String label, boolean hold) {
         if (!live()) return;
         try {
@@ -296,7 +335,7 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
         if (Looper.myLooper() == Looper.getMainLooper()) release(false); else UI.post(() -> release(false));
     }
 
-    private void release(boolean duringDetach) {
+    private void release(boolean deferUnlink) {
         revoked = true;
         if (cleaned) return;
         cleaned = true; actions = null;
@@ -315,7 +354,7 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
         } catch (RuntimeException changedDuringRestore) {
             // A synchronous visibility callback can throw after changing the hierarchy. Never write a second time.
         } finally {
-            if (duringDetach) UI.post(this::unlink); else unlink(); // ViewGroup may be traversing its child array
+            if (deferUnlink) UI.post(this::unlink); else unlink(); // ViewGroup may be traversing its child array
         }
     }
 
