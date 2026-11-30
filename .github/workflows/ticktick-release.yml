@@ -140,9 +140,13 @@ jobs:
           "$tools/zipalign" -c -P 16 4 "$apk" || die "16 KB page alignment check failed"
           signers=$("$tools/apksigner" verify --print-certs "$apk" 2>&1) || { echo "$signers"; die "apksigner verify failed"; }
           echo "$signers"
-          actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$signers")
-          [[ -n "$actual" ]] || die "could not parse the signing certificate digest"
-          [[ "$actual" == "$EXPECTED" ]] || die "certificate mismatch: $actual != $EXPECTED"
+          # 不同 build-tools 输出格式不同（"Signer #1 ..." 或 "V3.0 Signer: ..."），统一按关键字取指纹。
+          mapfile -t digests < <(sed -n 's/.*certificate SHA-256 digest:[[:space:]]*//p' <<< "$signers" | tr 'A-F' 'a-f')
+          [[ ${#digests[@]} -ge 1 ]] || die "could not parse the signing certificate digest"
+          for digest in "${digests[@]}"; do
+            [[ "$digest" == "$EXPECTED" ]] || die "certificate mismatch: $digest != $EXPECTED"
+          done
+          actual="$EXPECTED"
           app_id=$("$analyzer" manifest application-id "$apk")
           [[ "$app_id" == "$PACKAGE" ]] || die "application id is $app_id, expected $PACKAGE"
           debuggable=$("$analyzer" manifest debuggable "$apk")
