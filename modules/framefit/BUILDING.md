@@ -20,4 +20,6 @@ bash build.sh unsigned --offline
 
 ## 正式签名
 
-发布者应先核对远端 commit、产物哈希及内容，再在持有原始发布密钥的可信环境对该产物签名。签名后的 APK 必须通过证书指纹、v2/v3、清单、权限、对齐、DEX 与 LSPosed 入口检查。保留原包名的构建使用 `dev.framefit.gravity`，作用域 `system`，不申请应用权限；原签名证书 SHA-256 为 `9a337e08cc34e59e67ab170ba4dc3174f73795ad198cbd3bc4dc211919c19175`。不要把密钥、口令、设备日志或 ROM 二进制放进仓库。
+合集的 2.7.1（30）开始使用独立的长期发布密钥，包名保留为 `dev.framefit.gravity`。固定证书指纹见 [SIGNING-CERT-SHA256.txt](SIGNING-CERT-SHA256.txt)。此前使用 `9a337e08cc34e59e67ab170ba4dc3174f73795ad198cbd3bc4dc211919c19175` 签名的版本需要卸载模块、安装新版，再在 LSPosed 中启用系统框架作用域。之后同签名版本可覆盖升级。
+
+在受信任的签名机上，将 `FRAMEFIT_KEY_DIR` 指向私密备份解压目录（包含 `framefit-local.p12` 和 `pass`）。运行 `bash build.sh sign --apk build/framefit-unsigned.apk`，再运行 `bash build.sh verify --apk build/framefit-gravity.apk`。发布校验要求单一证书、v2 和 v3 签名、正确的清单、DEX、对齐与 LSPosed 入口。私密备份由发布者单独保存。

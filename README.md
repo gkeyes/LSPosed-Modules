@@ -1,13 +1,15 @@
 # LSPosed 模块合集
 
-三个独立模块，分别安装、分别启用。不要把同一模块的旧版和新版同时启用。
+仓库收录 5 个模块。主题导入提供两种机型构建，共 6 个 APK 构建目标。[下载本期正式合集](https://github.com/gkeyes/LSPosed-Modules/releases/tag/modules-2026.11.30) · [审计与验证记录](docs/release-audit-20261130.md)
 
-| 模块 | API | 当前内容 |
+| 模块 | 本期版本 | 作用域或机型 |
 | --- | --- | --- |
-| 主题导入与混搭恢复 | 102 | [18 Fold 和 Fold 4 源码、构建及正式安装包](modules/theme-import) |
-| 微信输入法·双栏数字键盘 | 102 | [源码及构建说明](modules/wetype-gridfont) · [Actions 构建](https://github.com/gkeyes/LSPosed-Modules/actions/workflows/wetype-gridfont.yml) |
-| 振动与触感联动 | 102 | [源码及构建说明](modules/haptic-gate) |
+| [主题导入与混搭](modules/theme-import) | 18 Fold 0.13.0，Fold 4 暂缓 | 主题壁纸，18 Fold 可选智能助理 |
+| [微信输入法双栏数字键盘](modules/wetype-gridfont) | 2.6.1 | 微信输入法 4.0.1（59201） |
+| [振动与触感联动](modules/haptic-gate) | 1.0 | 系统框架、微信输入法 |
+| [FrameFit 画幅位置](modules/framefit) | 2.7.1 | 系统框架，适配小米宽折 |
+| 滴答清单 Local Pro | 本期未发行 | 滴答清单 |
 
-[振动模块构建](https://github.com/gkeyes/LSPosed-Modules/actions/workflows/haptic-gate.yml) · [主题模块公开发布](https://github.com/Xposed-Modules-Repo/io.github.gkeyes.themeimport/releases)
+模块分别安装、分别启用。FrameFit 本期开始使用独立的长期签名，旧签名安装需要一次卸载重装，再在 LSPosed 中启用系统框架作用域。其余三个正式包沿用已有证书。
 
-[合并前的提交历史、分支、标签和发布附件](https://github.com/gkeyes/LSPosed-Modules/tree/archive/pre-consolidation)
+[主题模块的 LSPosed 公共发布页](https://github.com/Xposed-Modules-Repo/io.github.gkeyes.themeimport/releases) · [合并前的历史与附件](https://github.com/gkeyes/LSPosed-Modules/tree/archive/pre-consolidation)

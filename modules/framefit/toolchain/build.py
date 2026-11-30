@@ -87,10 +87,10 @@ def unit_test(j, cc, work):
 
 def signing(j, signer, inp, out):
     env = os.environ.copy()
-    # Updates must use the authorized original signer. Never generate/replace/chmod a key,
+    # Updates must use the pinned release signer. Never generate/replace/chmod a key,
     # read a password into Python, copy credentials into the workspace, or echo a password.
     directory = env.get('FRAMEFIT_KEY_DIR')
-    require(directory, 'original signer unavailable; will not generate a replacement')
+    require(directory, 'release signer unavailable; will not generate a replacement')
     private = Path(directory).expanduser().resolve(strict=True)
     ks = private / 'framefit-local.p12'; secret = private / 'pass'; alias = 'framefit'
     require(ks.is_file() and secret.is_file(), 'original signing interface unavailable')
@@ -178,7 +178,9 @@ def verify(hc, apk, work):
     require(re.search(r'(?im)^Verified using v3 scheme[^:]*:\s*true\s*$', signed), 'no verified v3 APK signature')
     cert = re.search(r'(?im)^Signer #1 certificate SHA-256 digest:\s*([a-f0-9]{64})\s*$', signed)
     require(cert, 'missing signing certificate SHA-256')
-    require(cert.group(1).lower() == '9a337e08cc34e59e67ab170ba4dc3174f73795ad198cbd3bc4dc211919c19175', 'not the 1.0 release certificate; refusing to publish as an update')
+    expected = (ROOT / 'SIGNING-CERT-SHA256.txt').read_text(encoding='ascii').strip()
+    require(re.fullmatch('[0-9a-f]{64}', expected) and cert.group(1).lower() == expected,
+            'APK signer does not match the pinned release certificate')
     require(re.search(r'(?im)^Number of signers:\s*1\s*$', signed), 'unexpected signer count')
     report = verify_contents(hc, apk, work)
     report.update(certificate_sha256=cert.group(1).lower(), signature_schemes_verified=['v2', 'v3'])
