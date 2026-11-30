@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0 # pinned 2.7.1 implementation for the red control
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,10 +38,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
-      - name: Test compatibility profiles and build unsigned release
+      - name: Reproduce 2.7.1 on the identical no-panel Android fixture (expected 0 of 12)
+        working-directory: modules/wetype-gridfont
+        run: bash ci/require-baseline-red.sh
+      - name: Exercise the revised touch layout and build unsigned release
         working-directory: modules/wetype-gridfont
         # Local JVM unit tests use AGP's debug test variant only; no Debug APK is assembled.
-        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleRelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace testDebugUnitTest assembleRelease
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          tests = {}
+          for report in pathlib.Path('build/test-results').glob('**/TEST-local.wetype.gridfont.*.xml'):
+              for case in ET.parse(report).getroot().findall('testcase'):
+                  assert not any(case.find(tag) is not None for tag in ('failure','error','skipped')), case.attrib
+                  tests[case.get('name')] = case.get('classname')
+          required = {'normalWithoutNativePanelShowsTwelveTouchableKeys', 'lateModelSideSwitchRepeatedShowAndDetach',
+                      'floatingNarrowInvalidGeometryForeignTransformAndOverlayStayNative', 'largeWaitsForItsOwnNativePanelAndRestoresOnReparent'}
+          assert required <= tests.keys() and len(tests) >= 7, tests
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print('2.7.1 control: 0 of 12 (expected). Revised Android fixture passed; not a WeType device test.\n',file=summary)
+              for test in sorted(tests): print('- '+test,file=summary)
+          PY
       - name: Sign and verify with the existing release certificate
         working-directory: modules/wetype-gridfont
         shell: bash
@@ -65,7 +86,7 @@ jobs:
           inputs=(build/outputs/apk/release/*-unsigned.apk)
           [[ ${#inputs[@]} == 1 ]]
           version=$("$analyzer" manifest version-name "${inputs[0]}")
-          [[ "$version" =~ ^[0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$version" == 2.7.2-api102 && "$("$analyzer" manifest version-code "${inputs[0]}")" == 13 ]]
           dir="$RUNNER_TEMP/wetype-release"
           mkdir -p "$dir"
           apk="$dir/wetype-gridfont-$version.apk"
@@ -80,6 +101,7 @@ jobs:
           [[ "$actual" == "$EXPECTED" ]]
           [[ "$("$analyzer" manifest application-id "$apk")" == local.wetype.gridfont ]]
           [[ "$("$analyzer" manifest debuggable "$apk")" == false ]]
+          [[ "$("$analyzer" manifest version-name "$apk")" == "$version" && "$("$analyzer" manifest version-code "$apk")" == 13 ]]
           [[ "$(unzip -p "$apk" META-INF/xposed/java_init.list)" == local.wetype.gridfont.Entry ]]
           [[ "$(unzip -p "$apk" META-INF/xposed/scope.list)" == com.tencent.wetype ]]
           awk '$0 == "targetApiVersion=102" { found=1 } END { exit !found }' < <(unzip -p "$apk" META-INF/xposed/module.prop)

@@ -44,7 +44,9 @@ final class NumberPad {
     private final NumberPadStyle style;
     private final Method keyboardShown, sideChanged, getPanelContainer, readKeyboardData, alignBridge;
     private final Field panelController;
-    private WeakReference<View> pendingReconcile;
+    private final Method keyboardAttached, floatFlow, flowValue;
+    private final java.util.WeakHashMap<View, WeakReference<Watch>> watches = new java.util.WeakHashMap<>();
+    private Boolean plainSideOverride, lastPreference;
     private boolean ready;
 
     static boolean isActive() {
@@ -113,6 +115,9 @@ final class NumberPad {
             getPanelContainer = owner.getDeclaredMethod("getPanelContainer");
             getPanelContainer.setAccessible(true);
             panelController = controller.getField("a");
+            keyboardAttached = selfDrawing.getDeclaredMethod("onAttachedToWindow");
+            floatFlow = type(loader, "float.h").getDeclaredMethod("h");
+            flowValue = floatFlow.getReturnType().getMethod("getValue");
             readKeyboardData = selfDrawing.getDeclaredMethod(lifecycle.readKeyboardData(),
                     type(loader, "keyboard.selfdraw.bean.KeyboardData"));
             alignBridge = controller.getDeclaredMethod(lifecycle.alignBridge(), controller, selfDrawing,
@@ -120,6 +125,7 @@ final class NumberPad {
         } else {
             keyboardShown = sideChanged = getPanelContainer = readKeyboardData = alignBridge = null;
             panelController = null;
+            keyboardAttached = floatFlow = flowValue = null;
         }
     }
 
@@ -130,11 +136,12 @@ final class NumberPad {
             module.deoptimize(alignBridge);
             module.deoptimize(keyboardShown);
             module.deoptimize(sideChanged);
-            for (Method event : new Method[]{keyboardShown, sideChanged}) {
+            for (Method event : new Method[]{keyboardAttached, keyboardShown, sideChanged}) {
                 module.hook(event).intercept(chain -> {
                     Object result = chain.proceed();
                     Object keyboard = chain.getThisObject();
-                    if (applies(keyboard)) reconcileNativePanel((View) keyboard);
+                    // A NORMAL S1 never passes E0.b() and its XML has no panel_container.
+                    if (chineseT9.isInstance(keyboard)) reconcileNativePanel((View) keyboard);
                     return result;
                 });
             }
@@ -217,52 +224,136 @@ final class NumberPad {
     private Object selectedKeyboard() throws ReflectiveOperationException {
         Object model = keyboardModel.get(null);
         Object selected = overlayKeyboard.invoke(model);
+        if (profile == HostProfile.V59201 && selected instanceof View v
+                && (!v.isAttachedToWindow() || !v.isShown())) selected = null;
         return selected == null ? currentKeyboard.invoke(model) : selected;
     }
 
+    /** Called by real S1 attach/show/side events, even when the native split predicate is false. */
     private void reconcileNativePanel(View keyboard) {
-        // h0 can run while model.N still points to the previous keyboard. Only mount once
-        // the exact view returned by the native show/side-switch path has become current.
-        if (Looper.myLooper() != Looper.getMainLooper()) return;
-        if (pendingReconcile != null && pendingReconcile.get() == keyboard) return;
-        WeakReference<View> request = new WeakReference<>(keyboard);
-        pendingReconcile = request;
-        keyboard.post(() -> {
-            if (pendingReconcile != request) return;
-            pendingReconcile = null;
-            View view = request.get();
-            if (view == null || !view.isAttachedToWindow() || !view.isShown() || !applies(view)) return;
-            try {
-                if (selectedKeyboard() != view) return;
-                Object parent = getPanelContainer.invoke(view);
-                Object controller = panelController.get(null);
-                ViewGroup panel = (ViewGroup) getPanel.invoke(controller);
-                if (parent != null && panel.getParent() == parent && panel.isShown()) {
-                    mount(controller, view);
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                Log.w("WeTypeSplit", "Could not reconcile native split panel", e);
+        if (!ready || Looper.myLooper() != Looper.getMainLooper() || !chineseT9.isInstance(keyboard)) return;
+        WeakReference<Watch> ref = watches.get(keyboard);
+        Watch w = ref == null ? null : ref.get();
+        if (w == null) {
+            if (!Entry.supportsVersion(keyboard.getContext(), profile)) return;
+            w = new Watch(keyboard);
+            watches.put(keyboard, new WeakReference<>(w));
+            keyboard.addOnAttachStateChangeListener(w);
+        }
+        if (keyboard.isAttachedToWindow()) w.observe();
+    }
+
+    private final class Watch implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener,
+            PlainT9Pane.Actions {
+        final View keyboard;
+        final int[] rows = new int[NumberPadStyle.LAYOUT_SIZE];
+        ViewTreeObserver observer;
+        PlainT9Pane plain;
+        boolean warned;
+        Watch(View keyboard) { this.keyboard = keyboard; }
+        void observe() {
+            ViewTreeObserver tree = keyboard.getViewTreeObserver();
+            if (tree != observer && tree.isAlive()) {
+                if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
+                observer = tree; observer.addOnPreDrawListener(this);
             }
-        });
+            keyboard.invalidate();
+        }
+        void dropPlain(boolean detaching) {
+            if (plain != null) { plain.release(detaching); plain = null; }
+        }
+        void dropNative() {
+            Binding b = active.get();
+            if (b != null && b.keyboard == keyboard) b.remove();
+        }
+        boolean selected() throws ReflectiveOperationException {
+            return keyboard.isAttachedToWindow() && keyboard.isShown()
+                    && keyboard.getLayoutDirection() == View.LAYOUT_DIRECTION_LTR && selectedKeyboard() == keyboard;
+        }
+        boolean nativeSplit() throws ReflectiveOperationException {
+            return (boolean)splitType.invoke(sideMode.get(null), keyboardTypeValue.invoke(keyboardType.invoke(keyboard)));
+        }
+        boolean docked() throws ReflectiveOperationException {
+            return Boolean.FALSE.equals(flowValue.invoke(floatFlow.invoke(null)));
+        }
+        boolean side() throws ReflectiveOperationException {
+            boolean preference = (boolean)preferLeft.invoke(sideMode.get(null));
+            if (lastPreference != null && lastPreference != preference) plainSideOverride = null;
+            lastPreference = preference;
+            return plainSideOverride != null ? plainSideOverride : preference;
+        }
+        @Override public boolean onPreDraw() {
+            // Event driven: never post a timer or request another draw just to poll model.N.
+            // Initial geometry, model replacement and host panel insertion can settle on different frames.
+            try {
+                if (!selected()) { dropPlain(false); dropNative(); return true; }
+                Object container = getPanelContainer.invoke(keyboard);
+                if (!nativeSplit()) {
+                    dropNative();
+                    if (container != null || !docked() || !style.readRows(keyboard, 0, keyboard.getHeight(), rows)) {
+                        dropPlain(false); return true;
+                    }
+                    PlainT9Pane next = PlainT9Pane.place(plain, keyboard, rows, side(), style.readSkin(keyboard), this);
+                    if (next == null) dropPlain(false);
+                    else { if (plain == null) Log.i("WeTypeSplit", "S1 ordinary number pane attached"); plain = next; }
+                } else {
+                    dropPlain(false);
+                    if (container == null) { dropNative(); return true; }
+                    Object controller = panelController.get(null);
+                    ViewGroup panel = (ViewGroup)getPanel.invoke(controller);
+                    if (panel.getParent() != container || !panel.isShown()) { dropNative(); return true; }
+                    mount(controller, keyboard);
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                dropPlain(false); dropNative();
+                if (!warned) { Log.w("WeTypeSplit", "S1 layout unavailable; kept native layout"); warned = true; }
+            }
+            return true;
+        }
+        @Override public void onViewAttachedToWindow(View v) { observe(); }
+        @Override public void onViewDetachedFromWindow(View v) {
+            if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
+            observer = null; dropPlain(true);
+            // The View retains its attach listener if the host caches and reuses this S1.
+        }
+        boolean dispatchable(PlainT9Pane p) throws ReflectiveOperationException {
+            return p == plain && p.live() && selected() && !nativeSplit() && docked()
+                    && getPanelContainer.invoke(keyboard) == null;
+        }
+        @Override public void press(PlainT9Pane p, String label) {
+            try { if (dispatchable(p)) emitKey(label); }
+            catch (ReflectiveOperationException | RuntimeException ignored) { /* stale keyboard */ }
+        }
+        @Override public void flip(PlainT9Pane p) {
+            try { if (dispatchable(p)) { plainSideOverride = !side(); keyboard.invalidate(); } }
+            catch (ReflectiveOperationException | RuntimeException ignored) { /* stale keyboard */ }
+        }
     }
 
     private void mount(Object controller, View keyboard) {
         try {
             ViewGroup panel = (ViewGroup) getPanel.invoke(controller);
-            if (!(panel.getLayoutParams() instanceof FrameLayout.LayoutParams params)
-                    || panel.getParent() == null) return;
+            Binding previous = active.get();
+            boolean mine = previous != null && previous.keyboard == keyboard && previous.panel == panel;
+            if (!(panel.getLayoutParams() instanceof FrameLayout.LayoutParams params) || panel.getParent() == null
+                    || (profile == HostProfile.V59201 && (panel.getWidth() <= 0 || panel.getHeight() <= 0))) {
+                if (mine) previous.remove();
+                return;
+            }
             int panelSide = Gravity.getAbsoluteGravity(params.gravity, panel.getLayoutDirection())
                     & Gravity.HORIZONTAL_GRAVITY_MASK;
             int keyboardSide = (int) getKeyboardGravity.invoke(keyboard);
             boolean padOnRight = panelSide == Gravity.RIGHT;
             if (!(padOnRight && keyboardSide == NATIVE_KEYBOARD_LEFT)
-                    && !(panelSide == Gravity.LEFT && keyboardSide == NATIVE_KEYBOARD_RIGHT)) return;
-            Binding previous = active.get();
-            if (previous != null && previous.panel == panel && previous.keyboard == keyboard
-                    && previous.keys.padOnRight == padOnRight) return;
-            clearBinding();
+                    && !(panelSide == Gravity.LEFT && keyboardSide == NATIVE_KEYBOARD_RIGHT)) {
+                if (mine) previous.remove();
+                return;
+            }
+            if (mine && previous.keys.padOnRight == padOnRight && previous.keys.getParent() == panel
+                    && previous.content.getParent() == panel && panel.getParent() == previous.owner) return;
             View content = (View) getContent.invoke(panel);
-            if (content.getParent() != panel) return;
+            if (content == null || content.getParent() != panel) { if (mine) previous.remove(); return; }
+            clearBinding();
             Binding binding = new Binding(panel, content, keyboard, padOnRight);
             FrameLayout.LayoutParams size = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -292,6 +383,10 @@ final class NumberPad {
 
     private void send(Binding binding, String label) {
         if (active.get() != binding || !binding.visible() || !applies(binding.keyboard)) return;
+        emitKey(label);
+    }
+
+    private void emitKey(String label) {
         try {
             Object nativeDispatcher = dispatcher.get(null);
             if (DELETE_KEY.equals(label)) {
@@ -301,7 +396,7 @@ final class NumberPad {
                 keyPress.invoke(nativeDispatcher, textKey.newInstance(label));
             }
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Log.w("WeTypeSplit", "WeType number pad key failed", e);
+            Log.w("WeTypeSplit", "WeType number pad key failed");
         }
     }
 
@@ -312,6 +407,7 @@ final class NumberPad {
     private final class Binding implements View.OnAttachStateChangeListener, View.OnLayoutChangeListener,
             ViewTreeObserver.OnPreDrawListener {
         final ViewGroup panel;
+        final android.view.ViewParent owner;
         final View content, keyboard;
         final PadGrid keys;
         final int savedVisibility;
@@ -320,6 +416,7 @@ final class NumberPad {
 
         Binding(ViewGroup panel, View content, View keyboard, boolean padOnRight) {
             this.panel = panel;
+            this.owner = panel.getParent();
             this.content = content;
             this.keyboard = keyboard;
             savedVisibility = content.getVisibility();
@@ -328,11 +425,10 @@ final class NumberPad {
         }
 
         boolean visible() {
-            if (!keys.isAttachedToWindow() || !keys.isShown() || !keyboard.isShown()) return false;
+            if (!keys.isAttachedToWindow() || !keys.isShown() || !keyboard.isShown()
+                    || panel.getParent() != owner || keys.getParent() != panel) return false;
             try {
-                Object model = keyboardModel.get(null);
-                Object selected = overlayKeyboard.invoke(model);
-                return (selected == null ? currentKeyboard.invoke(model) : selected) == keyboard;
+                return selectedKeyboard() == keyboard;
             } catch (ReflectiveOperationException | RuntimeException e) {
                 return false;
             }
