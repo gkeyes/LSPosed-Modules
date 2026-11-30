@@ -148,6 +148,11 @@ def verify_unsigned(hc, apk, work):
         require(not any(re.fullmatch(v1, i.filename, re.I) for i in entries), 'input has JAR signing metadata')
         f.seek(z.start_dir - 16)
         require(f.read(16) != b'APK Sig Block 42', 'input has an APK Signing Block')
+        # Do not let different ZIP readers choose a different directory in a prefixed/trailing archive.
+        f.seek(-22, os.SEEK_END)
+        end = f.read(22); size, start = struct.unpack_from('<II', end, 12)
+        require(end[:4] == b'PK\x05\x06' and end[20:] == b'\0\0' and min(i.header_offset for i in entries) == 0
+                and start == z.start_dir and start + size + 22 == f.tell(), 'expected a plain, comment-free APK ZIP')
         # Our seekable ZIP writer emits no data descriptors. zipalign pads *local*
         # extra fields. A gap after the last entry (even a damaged block) is not our format.
         last = max(entries, key=lambda i: i.header_offset)
@@ -230,7 +235,8 @@ def publish_apk(apk, dest, report):
 
 
 def sign_verified(j, hc, aligned, work):
-    verify_unsigned(hc, aligned, work)  # No keystore/password interface before this succeeds.
+    candidate = verify_unsigned(hc, aligned, work)  # No keystore/password interface before this succeeds.
+    msg('Validated unsigned input SHA-256: ' + candidate['sha256'])
     signed = work/'signed.apk'
     signing(j, hc['signer'], aligned, signed)
     report = verify(hc, signed, work)
