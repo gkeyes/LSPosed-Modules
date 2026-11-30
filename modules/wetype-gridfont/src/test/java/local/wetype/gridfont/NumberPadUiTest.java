@@ -191,7 +191,10 @@ public class NumberPadUiTest {
         slot.addView(s1,new FrameLayout.LayoutParams(-1,-1));settle();assertPair(true);
     }
     @Test public void floatingNarrowInvalidGeometryForeignTransformAndOverlayStayNative() throws Exception {
-        Host.instance.floating=true;event(s1);settle();assertEquals(0,keys(slot).size());
+        org.robolectric.shadows.ShadowLog.clear();
+        Host.instance.floating=true;event(s1);settle();settle();assertEquals(0,keys(slot).size());
+        assertEquals(1L,org.robolectric.shadows.ShadowLog.getLogsForTag("WeTypeSplit").stream()
+                .filter(item->"S1 layout: FLOATING".equals(item.msg)).count());
         Host.instance.floating=false;w=200;settle();assertEquals(0,keys(slot).size());
         w=480;s1.goodRows=false;settle();assertEquals(0,keys(slot).size());
         s1.goodRows=true;s1.setTranslationX(11f);settle();assertEquals(0,keys(slot).size());assertEquals(11f,s1.getTranslationX(),0f);
@@ -200,6 +203,36 @@ public class NumberPadUiTest {
         settle();assertEquals(0,keys(slot).size());assertEquals(1f,s1.getScaleX(),0f);assertEquals(0,s1.getTranslationX(),0f);
         other.setVisibility(View.GONE);settle();assertPair(false);
         Host.instance.current=other;Host.instance.overlay=null;settle();event(other);settle();assertEquals(0,keys(slot).size());
+    }
+    @Test public void cachedTemplatesSurviveNormalLargeNormalTransitions() throws Exception {
+        // Keep the template/property per instance constant like the host's lazy container getter.
+        // Only the host can replace the regular XML with the wide XML.
+        S1 ordinary=s1;Host.instance.left=true;event(ordinary);settle();assertPair(true);
+        Host.instance.nativeSplit=true;settle();
+        assertEquals(0,keys(slot).size());assertEquals(1f,ordinary.getScaleX(),0f);assertEquals(0f,ordinary.getTranslationX(),0f);
+        S1 wide=new S1(ordinary.getContext());wide.container=new FrameLayout(wide.getContext());wide.addView(wide.container);
+        Panel p=new Panel(wide.getContext());Host.instance.panel=p;
+        slot.removeView(ordinary);slot.addView(wide,new FrameLayout.LayoutParams(-1,-1));Host.instance.current=wide;
+        event(wide);event(ordinary);settle();assertEquals(0,keys(slot).size());assertEquals(View.VISIBLE,p.content.getVisibility());
+        wide.container.addView(p,new FrameLayout.LayoutParams(w/3,HEIGHT,Gravity.RIGHT));settle();
+        assertEquals(12,keys(p).size());assertEquals(View.INVISIBLE,p.content.getVisibility());assertTrue(NumberPad.isActive());
+        Host.instance.nativeSplit=false;settle();assertEquals(0,keys(slot).size());assertEquals(View.VISIBLE,p.content.getVisibility());
+        assertFalse(NumberPad.isActive());assertEquals(1f,wide.getScaleX(),0f);
+        // The same wide S1 can again take ownership of its own panel, then give it back.
+        Host.instance.nativeSplit=true;settle();assertEquals(12,keys(p).size());
+        Host.instance.nativeSplit=false;settle();assertEquals(View.VISIBLE,p.content.getVisibility());
+        slot.removeView(wide);slot.addView(ordinary,new FrameLayout.LayoutParams(-1,-1));Host.instance.current=ordinary;
+        settle();assertPair(true);assertEquals(0,keys(p).size());assertFalse(NumberPad.isActive());
+    }
+    @Test public void everyNumericButtonDispatchesOnceOnBothSides() throws Exception {
+        event(s1);
+        String[] labels={"1","2","3","4","5","6","7","8","9",".","0","⌫"};
+        for(boolean right:new boolean[]{false,true}){
+            Host.instance.left=right;settle();assertPair(right);
+            for(String label:labels){int before=Host.instance.actions;tapButton(label);assertEquals(before+1,Host.instance.actions);
+                if("⌫".equals(label))assertEquals(2,Host.instance.deleteTarget);else assertEquals(label,Host.instance.key);}
+        }
+        assertEquals(24,Host.instance.actions);assertEquals(0,s1.hits);
     }
     @Test public void largeWaitsForItsOwnNativePanelAndRestoresOnReparent() throws Exception {
         Host.instance.nativeSplit=true;Host.instance.left=true;

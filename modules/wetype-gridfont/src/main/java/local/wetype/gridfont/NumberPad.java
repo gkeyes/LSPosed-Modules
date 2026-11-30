@@ -243,14 +243,24 @@ final class NumberPad {
         if (keyboard.isAttachedToWindow()) w.observe();
     }
 
+    // Fixed layout phases only: no user data, keyboard content, window dimensions or per-key logging.
+    private enum Phase { NOT_CURRENT, TEMPLATE_TRANSITION, FLOATING, KEY_BOUNDS, SLOT_OR_SIZE,
+        WAIT_NATIVE_PANEL, NATIVE_GEOMETRY, NORMAL_ATTACHED, HOST_UNAVAILABLE }
+
     private final class Watch implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener,
             PlainT9Pane.Actions {
         final View keyboard;
         final int[] rows = new int[NumberPadStyle.LAYOUT_SIZE];
         ViewTreeObserver observer;
         PlainT9Pane plain;
-        boolean warned;
+        int reported;
         Watch(View keyboard) { this.keyboard = keyboard; }
+        void note(Phase phase) {
+            int bit = 1 << phase.ordinal();
+            if ((reported & bit) != 0) return;
+            reported |= bit; // one message per fixed phase per S1 instance, never per frame/keypress
+            Log.i("WeTypeSplit", "S1 layout: " + phase.name());
+        }
         void observe() {
             ViewTreeObserver tree = keyboard.getViewTreeObserver();
             if (tree != observer && tree.isAlive()) {
@@ -286,27 +296,33 @@ final class NumberPad {
             // Event driven: never post a timer or request another draw just to poll model.N.
             // Initial geometry, model replacement and host panel insertion can settle on different frames.
             try {
-                if (!selected()) { dropPlain(false); dropNative(); return true; }
+                if (!selected()) { dropPlain(false); dropNative(); note(Phase.NOT_CURRENT); return true; }
                 Object container = getPanelContainer.invoke(keyboard);
                 if (!nativeSplit()) {
                     dropNative();
-                    if (container != null || !docked() || !style.readRows(keyboard, 0, keyboard.getHeight(), rows)) {
-                        dropPlain(false); return true;
+                    if (container != null) { dropPlain(false); note(Phase.TEMPLATE_TRANSITION); return true; }
+                    if (!docked()) { dropPlain(false); note(Phase.FLOATING); return true; }
+                    if (!style.readRows(keyboard, 0, keyboard.getHeight(), rows)) {
+                        dropPlain(false); note(Phase.KEY_BOUNDS); return true;
                     }
                     PlainT9Pane next = PlainT9Pane.place(plain, keyboard, rows, side(), style.readSkin(keyboard), this);
-                    if (next == null) dropPlain(false);
-                    else { if (plain == null) Log.i("WeTypeSplit", "S1 ordinary number pane attached"); plain = next; }
+                    if (next == null) { dropPlain(false); note(Phase.SLOT_OR_SIZE); }
+                    else { plain = next; note(Phase.NORMAL_ATTACHED); }
                 } else {
                     dropPlain(false);
-                    if (container == null) { dropNative(); return true; }
+                    if (container == null) { dropNative(); note(Phase.TEMPLATE_TRANSITION); return true; }
                     Object controller = panelController.get(null);
                     ViewGroup panel = (ViewGroup)getPanel.invoke(controller);
-                    if (panel.getParent() != container || !panel.isShown()) { dropNative(); return true; }
+                    if (panel == null || panel.getParent() != container || !panel.isShown()) {
+                        dropNative(); note(Phase.WAIT_NATIVE_PANEL); return true;
+                    }
                     mount(controller, keyboard);
+                    Binding b = active.get();
+                    if (b == null || b.keyboard != keyboard) note(Phase.NATIVE_GEOMETRY);
                 }
             } catch (ReflectiveOperationException | RuntimeException ignored) {
                 dropPlain(false); dropNative();
-                if (!warned) { Log.w("WeTypeSplit", "S1 layout unavailable; kept native layout"); warned = true; }
+                note(Phase.HOST_UNAVAILABLE);
             }
             return true;
         }

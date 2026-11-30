@@ -56,8 +56,10 @@ jobs:
                   assert not any(case.find(tag) is not None for tag in ('failure','error','skipped')), case.attrib
                   tests[case.get('name')] = case.get('classname')
           required = {'normalWithoutNativePanelShowsTwelveTouchableKeys', 'lateModelSideSwitchRepeatedShowAndDetach',
-                      'floatingNarrowInvalidGeometryForeignTransformAndOverlayStayNative', 'largeWaitsForItsOwnNativePanelAndRestoresOnReparent'}
-          assert required <= tests.keys() and len(tests) >= 7, tests
+                      'floatingNarrowInvalidGeometryForeignTransformAndOverlayStayNative', 'largeWaitsForItsOwnNativePanelAndRestoresOnReparent',
+                      'cachedTemplatesSurviveNormalLargeNormalTransitions', 'everyNumericButtonDispatchesOnceOnBothSides'}
+          assert required <= tests.keys() and len(tests) >= 9, tests
+          print('Verified test cases:', len(tests), ', '.join(sorted(tests)))
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
               print('2.7.1 control: 0 of 12 (expected). Revised Android fixture passed; not a WeType device test.\n',file=summary)
               for test in sorted(tests): print('- '+test,file=summary)
