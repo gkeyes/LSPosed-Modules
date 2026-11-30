@@ -18,6 +18,8 @@ jobs:
       artifact_url: ${{ steps.upload.outputs.artifact-url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -35,25 +37,58 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
-      - name: Test compatibility profiles and build debug APK
+      - name: Test compatibility profiles and build unsigned release
         working-directory: modules/wetype-gridfont
-        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
-      - name: Verify module metadata and signature
+        run: gradle --no-daemon --stacktrace testReleaseUnitTest assembleRelease
+      - name: Sign and verify with the existing release certificate
         working-directory: modules/wetype-gridfont
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.WETYPE_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.WETYPE_RELEASE_STORE_PASSWORD }}
+          EXPECTED: ${{ vars.WETYPE_RELEASE_CERT_SHA256 }}
         run: |
-          apk=$(find build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
-          test -n "$apk"
-          unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx local.wetype.gridfont.Entry
-          unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx com.tencent.wetype
-          unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx targetApiVersion=102
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE:?Configure the WeType release keystore}"
+          : "${STORE_PASSWORD:?Configure the WeType release keystore password}"
+          pinned=$(< SIGNING-CERT-SHA256.txt)
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ && "$EXPECTED" == "$pinned" ]]
+          key=$(mktemp "$RUNNER_TEMP/wetype-sign.XXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          unset KEYSTORE
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/aapt" dump badging "$apk" | awk -v expected="name='local.wetype.gridfont.preview'" '$1 == "package:" && $2 == expected {ok=1} END {exit !ok}'
-          "$tools/apksigner" verify "$apk"
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          shopt -s nullglob
+          inputs=(build/outputs/apk/release/*-unsigned.apk)
+          [[ ${#inputs[@]} == 1 ]]
+          version=$("$analyzer" manifest version-name "${inputs[0]}")
+          [[ "$version" =~ ^[0-9][a-zA-Z0-9.-]*$ ]]
+          dir="$RUNNER_TEMP/wetype-release"
+          mkdir -p "$dir"
+          apk="$dir/wetype-gridfont-$version.apk"
+          "$tools/zipalign" -P 16 -f 4 "${inputs[0]}" "$RUNNER_TEMP/wetype-aligned.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias release \
+            --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --v4-signing-enabled false \
+            --out "$apk" "$RUNNER_TEMP/wetype-aligned.apk"
+          unset STORE_PASSWORD
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          signers=$("$tools/apksigner" verify --print-certs "$apk")
+          actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$signers")
+          [[ "$actual" == "$EXPECTED" ]]
+          [[ "$("$analyzer" manifest application-id "$apk")" == local.wetype.gridfont ]]
+          [[ "$("$analyzer" manifest debuggable "$apk")" == false ]]
+          [[ "$(unzip -p "$apk" META-INF/xposed/java_init.list)" == local.wetype.gridfont.Entry ]]
+          [[ "$(unzip -p "$apk" META-INF/xposed/scope.list)" == com.tencent.wetype ]]
+          awk '$0 == "targetApiVersion=102" { found=1 } END { exit !found }' < <(unzip -p "$apk" META-INF/xposed/module.prop)
+          printf '%s\n' "$actual" > "$dir/SIGNING-CERT-SHA256.txt"
+          (cd "$dir" && sha256sum "${apk##*/}" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: wetype-split-keyboard-debug
-          path: modules/wetype-gridfont/build/outputs/apk/debug/*.apk
+          name: wetype-gridfont-release
+          path: ${{ runner.temp }}/wetype-release/
           if-no-files-found: error
   report:
     needs: build
