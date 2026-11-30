@@ -1,0 +1,60 @@
+name: Publish verified module collection
+on:
+  push:
+    branches: [release/collection-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-collection-20261130
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'gkeyes/LSPosed-Modules' && github.ref == 'refs/heads/release/collection-20261130'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 12
+    env:
+      GH_REPO: gkeyes/LSPosed-Modules
+      SOURCE: fbb8f0b5991a2f8a7c1c48e790531745d2dab4c0
+      TAG: modules-2026.11.30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          sparse-checkout: release-input
+      - name: Collect existing signed releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cp release-input/framefit-2.7.1.apk dist/
+          gh release download 13-0.13.0-api102 --pattern theme-import-18fold-0.13.0-api102.apk --dir dist
+          gh release download haptic-gate-1-1.0 --pattern haptic-gate-1.0.apk --dir dist
+          gh release download wetype-gridfont-10-2.6.1-api102 --pattern wetype-gridfont-2.6.1-api102.apk --dir dist
+          (cd dist && sha256sum -c ../release-input/SHA256SUMS.txt)
+      - name: Verify signer, package, version, alignment and module entries
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          python3 release-input/verify.py "$tools" dist
+          cmp dist/SHA256SUMS.txt release-input/SHA256SUMS.txt
+          cmp dist/SIGNING-CERT-SHA256.txt release-input/SIGNING-CERT-SHA256.txt
+      - name: Publish checked attachments to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            mkdir compare
+            gh release download "$TAG" --dir compare
+            diff -qr dist compare
+          else
+            gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/SIGNING-CERT-SHA256.txt \
+              --target "$SOURCE" --latest --title 'LSPosed 模块合集 · 2026-11-30' --notes-file release-input/notes.md
+          fi
