@@ -14,12 +14,20 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import com.tencent.wetype.plugin.hld.WxHldService;
+import io.github.libxposed.api.XposedInterface;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.WeakHashMap;
 import org.junit.After;
 import org.junit.Before;
@@ -31,9 +39,8 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 
-/** Synthetic UI only. Same fixture runs against the unmodified 2.7.1 NumberPad in CI.
- * Real Android view hierarchy/measure/layout/dispatch; only host reflection endpoints are stand-ins.
- * Does not emulate LSPosed, load the host APK or claim to test WeType's native engine. */
+/** Synthetic host and hook delivery; real Android view hierarchy, measurement, layout and touch dispatch.
+ * The red controls use the same fixtures with older production code. No LSPosed runtime or host APK. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34, manifest=Config.NONE, qualifiers="w480dp-h800dp-mdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -98,18 +105,21 @@ public class NumberPadUiTest {
         PackageInfo pi=new PackageInfo(); pi.packageName="com.tencent.wetype";pi.versionCode=59201;pi.versionName="4.0.1";
         pi.applicationInfo=new ApplicationInfo();pi.applicationInfo.packageName=pi.packageName;
         shadowOf(a.getPackageManager()).installPackage(pi);
-        root=new FrameLayout(a);slot=new FrameLayout(a);toolbar=new Button(a);toolbar.setText("toolbar");
-        root.addView(toolbar,new FrameLayout.LayoutParams(100,40));
-        FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-1,HEIGHT);sp.topMargin=40;root.addView(slot,sp);
-        s1=new S1(a);slot.addView(s1,new FrameLayout.LayoutParams(-1,-1));a.setContentView(root);
+        newInputTree(a);a.setContentView(root);
         Host.instance=new Host();Host.instance.current=s1;
         module=fixture(); frame();
         assertTrue("fixture must have an actual attached, visible S1",s1.isAttachedToWindow()&&s1.isShown());
     }
+    private void newInputTree(Context a) {
+        root=new FrameLayout(a);slot=new FrameLayout(a);toolbar=new Button(a);toolbar.setText("toolbar");
+        root.addView(toolbar,new FrameLayout.LayoutParams(100,40));
+        FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-1,HEIGHT);sp.topMargin=40;root.addView(slot,sp);
+        s1=new S1(a);slot.addView(s1,new FrameLayout.LayoutParams(-1,-1));
+    }
     @After public void close(){ if(activity!=null)activity.pause().stop().destroy();shadowOf(Looper.getMainLooper()).idle();Host.instance=null; }
     // Supply Java reflection endpoints rather than shipping a host APK or creating module test hooks.
-    // The real NumberPad constructor resolves obfuscated names; only that resolution and libxposed registration
-    // are outside this fixture. The show callback entry and every admission/mount/dispatch decision are production code.
+    // The constructor's private host lookup is not under test. The IME cases additionally exercise the
+    // real installHooks registrations; neither fixture supplies a pane or changes S1's transform.
     private NumberPad fixture() throws Exception {
         Class<?> unsafe=Class.forName("sun.misc.Unsafe");Field uf=unsafe.getDeclaredField("theUnsafe");uf.setAccessible(true);
         NumberPad p=(NumberPad)unsafe.getMethod("allocateInstance",Class.class).invoke(uf.get(null),NumberPad.class);
@@ -131,14 +141,90 @@ public class NumberPadUiTest {
         return p;
     }
     private static void field(Object obj,String key,Object val)throws Exception{Field f=obj.getClass().getDeclaredField(key);f.setAccessible(true);f.set(obj,val);}
+
+    // Distinct, inert stand-ins for the private hooks. We register these, but never fire one in an IME test.
+    private static final class PrivateTargets {
+        void keyboardAttached() {} void keyboardShown() {} void sideChanged() {} void readKeyboardData() {}
+        void alignBridge() {} void configure() {} void alignPanel() {} void panelTouch() {}
+    }
+    private static <T> T proxy(Class<T> api, InvocationHandler handler) {
+        return api.cast(Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[]{api}, handler));
+    }
+    private static final class ServiceHooks {
+        final WxHldService service = new WxHldService();
+        final Map<Method,XposedInterface.Hooker> registered = new HashMap<>();
+
+        XposedInterface framework() {
+            return proxy(XposedInterface.class, (self, op, args) -> switch (op.getName()) {
+                case "deoptimize" -> true;
+                case "hook" -> builder((Method)args[0]);
+                default -> throw new AssertionError("Unexpected framework call: " + op);
+            });
+        }
+        private XposedInterface.HookBuilder builder(Method target) {
+            return proxy(XposedInterface.HookBuilder.class, (self, op, args) -> {
+                if (op.getReturnType() == XposedInterface.HookBuilder.class) return self;
+                if (!op.getName().equals("intercept")) throw new AssertionError(op);
+                XposedInterface.Hooker h = (XposedInterface.Hooker)args[0];
+                assertNull("Duplicate registration: " + target, registered.putIfAbsent(target, h));
+                return proxy(XposedInterface.HookHandle.class, (handle, call, ignored) -> switch (call.getName()) {
+                    case "getExecutable" -> target;
+                    case "unhook" -> { registered.remove(target, h); yield null; }
+                    default -> throw new AssertionError(call);
+                });
+            });
+        }
+        // Resolve the *host's* declaration afresh: Method.equals includes owner and signature, not just name.
+        Object callback(String name) throws Throwable {
+            return fire(WxHldService.class.getDeclaredMethod(name));
+        }
+        void start() throws Throwable {
+            fire(WxHldService.class.getDeclaredMethod("onStartInputView", EditorInfo.class, boolean.class),
+                    new EditorInfo(), false);
+        }
+        private Object fire(Method target, Object... args) throws Throwable {
+            XposedInterface.Hooker h = registered.get(target);
+            if (h == null) return original(target, args); // unhooked hosts still run the same original callback
+            return h.intercept(proxy(XposedInterface.Chain.class, (self, op, ignored) -> switch (op.getName()) {
+                case "getExecutable" -> target;
+                case "getThisObject" -> service;
+                case "proceed" -> {
+                    if (op.getParameterCount() != 0) throw new AssertionError("IME args must be forwarded untouched");
+                    yield original(target, args);
+                }
+                default -> throw new AssertionError("IME hook may not inspect editor arguments: " + op.getName());
+            }));
+        }
+        private Object original(Method target, Object[] args) throws Throwable {
+            try { return target.invoke(service, args); }
+            catch (InvocationTargetException e) { throw e.getCause(); }
+        }
+    }
+    private ServiceHooks installServiceHooks() throws Exception {
+        ServiceHooks hooks = new ServiceHooks();
+        Entry entry = new Entry();
+        entry.attachFramework(hooks.framework(), () -> {});
+        field(module, "module", entry); field(module, "ready", false);
+        for (String name : new String[]{"keyboardAttached", "keyboardShown", "sideChanged", "readKeyboardData",
+                "alignBridge", "configure", "alignPanel", "panelTouch"}) {
+            field(module, name, PrivateTargets.class.getDeclaredMethod(name));
+        }
+        module.installHooks();
+        return hooks;
+    }
+
     private void event(View keyboard)throws Exception{
         Method m=NumberPad.class.getDeclaredMethod("reconcileNativePanel",View.class);m.setAccessible(true);m.invoke(module,keyboard);
     }
-    private void frame(){
+    private void frame(){frame(false);}
+    private void frame(boolean globalLayout){
         root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(HEIGHT+40,View.MeasureSpec.EXACTLY));
-        root.layout(0,0,w,HEIGHT+40);root.getViewTreeObserver().dispatchOnPreDraw();
+        root.layout(0,0,w,HEIGHT+40);
+        if(globalLayout)root.getViewTreeObserver().dispatchOnGlobalLayout();
+        root.getViewTreeObserver().dispatchOnPreDraw();
     }
     private void settle(){shadowOf(Looper.getMainLooper()).idle();for(int i=0;i<3;i++){root.forceLayout();slot.forceLayout();frame();}}
+    private void globalLayoutAndSettle(){root.forceLayout();slot.forceLayout();frame(true);settle();}
     private static List<Button> keys(View v) {
         List<Button> found=new ArrayList<>();
         if(v instanceof Button b && !"toolbar".contentEquals(b.getText()))found.add(b);
@@ -171,6 +257,120 @@ public class NumberPadUiTest {
             assertEquals(s1.find("S1_key_2",false).t().width()*s1.getScaleX(),k.getWidth(),1.1f);
         }
     }
+    private void assertImePair() {
+        assertPair(false);
+        for (Button key : keys(slot)) assertTrue("real visible key", key.isAttachedToWindow() && key.isShown());
+        assertSame(root, toolbar.getParent());
+        assertFalse("NORMAL keeps the host's candidate routing", NumberPad.isActive());
+    }
+    private static void assertRestored(S1 keyboard) {
+        assertEquals(1f, keyboard.getScaleX(), 0f);
+        assertEquals(0f, keyboard.getTranslationX(), 0f);
+    }
+
+    @Test public void imeServiceStartWithoutPrivateEventsRendersTwelveKeys() throws Throwable {
+        ServiceHooks h = installServiceHooks();
+        h.service.setFixtureRoot(root);
+        assertFalse(Host.instance.nativeSplit); assertNull(s1.container()); assertEquals(0, keys(slot).size());
+
+        h.start(); // no create result, show, private callback, or S1 supplied to the module
+        assertEquals("host onStartInputView must run exactly once", 1, h.service.starts);
+        assertEquals(0, h.service.creates); assertEquals(0, h.service.shows);
+        settle();
+        assertEquals("IME_SERVICE_ENTRY_MUST_RENDER_TWELVE_KEYS", 12, keys(slot).size());
+        assertImePair();
+        tapButton("5"); assertEquals(1, Host.instance.actions); assertEquals("5", Host.instance.key);
+        assertEquals(0, s1.hits);
+    }
+
+    @Test public void imeCreatedRootFindsLateS1AndDeduplicates() throws Throwable {
+        ServiceHooks h = installServiceHooks();
+        Activity a = activity.get();
+        newInputTree(a); // the newly created IME root has never been attached to a window
+        slot.removeView(s1); Host.instance.current = null;
+        assertFalse(root.isAttachedToWindow()); assertEquals(0, slot.getChildCount());
+        h.service.setFixtureRoot(root);
+        assertSame(root, h.callback("onCreateInputView")); assertEquals(1, h.service.creates);
+
+        a.setContentView(root); globalLayoutAndSettle();
+        assertTrue(root.isAttachedToWindow()); assertEquals(0, keys(slot).size());
+        Host.instance.current = s1; slot.addView(s1, new FrameLayout.LayoutParams(-1, -1));
+        globalLayoutAndSettle(); // no service callback on insertion, just Android's layout notification
+        assertImePair();
+        Button five = button("5");
+        for (int i = 0; i < 2; i++) {
+            h.start(); h.callback("onWindowShown"); globalLayoutAndSettle();
+            assertImePair(); assertSame("must reuse the existing keys", five, button("5"));
+        }
+        assertEquals(2, h.service.starts); assertEquals(2, h.service.shows);
+        tapButton("5"); assertEquals(1, Host.instance.actions); assertEquals("5", Host.instance.key);
+
+        View other = new View(a); Host.instance.current = other;
+        slot.removeView(s1); slot.addView(other, new FrameLayout.LayoutParams(-1, -1)); globalLayoutAndSettle();
+        assertTrue(other.isAttachedToWindow()); assertEquals(0, keys(slot).size()); assertRestored(s1);
+        slot.removeView(other); s1 = new S1(a); Host.instance.current = s1;
+        slot.addView(s1, new FrameLayout.LayoutParams(-1, -1)); globalLayoutAndSettle();
+        assertImePair(); tapButton("0"); assertEquals(2, Host.instance.actions); assertEquals("0", Host.instance.key);
+    }
+
+    @Test public void imeRootReplacementRejectsOldAttachedKeyboard() throws Throwable {
+        ServiceHooks h = installServiceHooks();
+        h.service.setFixtureRoot(root);
+        assertSame(root, h.callback("onCreateInputView")); assertEquals(1, h.service.creates);
+        settle(); assertImePair();
+        FrameLayout oldRoot = root, oldSlot = slot;
+        S1 oldKeyboard = s1;
+        Button stale = button("5");
+        tapButton("5"); assertEquals(1, Host.instance.actions);
+
+        ViewGroup window = (ViewGroup)oldRoot.getParent();
+        newInputTree(activity.get()); window.addView(root); // sibling input trees, *not* setContentView
+        h.service.setFixtureRoot(root); h.start(); assertEquals(1, h.service.starts);
+        assertTrue(oldRoot.isAttachedToWindow() && oldKeyboard.isAttachedToWindow() && oldKeyboard.isShown());
+        assertTrue(root.isAttachedToWindow() && s1.isAttachedToWindow());
+        assertSame("model is deliberately stale across the root change", oldKeyboard, Host.instance.current);
+        stale.performClick(); // retained listener, before any follow-up layout; must not reach the dispatcher
+        assertEquals(1, Host.instance.actions);
+        globalLayoutAndSettle(); // both sibling roots share this window's observer
+        assertEquals(0, keys(oldSlot).size()); assertRestored(oldKeyboard); assertEquals(0, keys(slot).size());
+
+        Host.instance.current = s1; globalLayoutAndSettle();
+        assertImePair(); tapButton("0"); assertEquals(2, Host.instance.actions); assertEquals("0", Host.instance.key);
+        Button beforeFinish = button("5");
+        h.fire(WxHldService.class.getDeclaredMethod("onFinishInputView", boolean.class), false);
+        assertEquals(1, h.service.finishes); assertTrue(s1.isAttachedToWindow() && s1.isShown());
+        beforeFinish.performClick(); assertEquals(2, Host.instance.actions); assertRestored(s1);
+        globalLayoutAndSettle(); assertEquals(0, keys(slot).size());
+        h.start(); globalLayoutAndSettle(); assertImePair();
+        h.callback("onWindowHidden"); assertEquals(1, h.service.hides); globalLayoutAndSettle();
+        assertEquals(0, keys(slot).size()); assertRestored(s1);
+        h.callback("onWindowShown"); assertEquals(1, h.service.shows); globalLayoutAndSettle();
+        assertImePair(); Button last = button("9"); tapButton("9"); assertEquals(3, Host.instance.actions);
+        h.callback("onDestroy"); assertEquals(1, h.service.destroys); globalLayoutAndSettle();
+        assertEquals(0, keys(slot).size()); assertRestored(s1); last.performClick(); assertEquals(3, Host.instance.actions);
+        assertTrue(oldKeyboard.isAttachedToWindow()); assertEquals(0, keys(oldSlot).size());
+    }
+
+    @Test public void imeNativePanelInCachedForeignContainerIsNeverOwned() throws Throwable {
+        ServiceHooks h = installServiceHooks(); Host.instance.nativeSplit = true; Host.instance.left = true;
+        FrameLayout cached = new FrameLayout(activity.get()); s1.container = cached;
+        s1.addView(cached, new FrameLayout.LayoutParams(-1, -1));
+        Panel panel = new Panel(activity.get()); Host.instance.panel = panel;
+        cached.addView(panel, new FrameLayout.LayoutParams(w/3, HEIGHT, Gravity.RIGHT));
+        h.service.setFixtureRoot(root); h.start(); globalLayoutAndSettle();
+        assertEquals(12, keys(panel).size()); Button stale = keys(panel).get(0);
+        FrameLayout otherRoot = new FrameLayout(activity.get());
+        ((ViewGroup)root.getParent()).addView(otherRoot, new FrameLayout.LayoutParams(w, HEIGHT));
+        s1.removeView(cached); otherRoot.addView(cached, new FrameLayout.LayoutParams(-1, -1));
+        otherRoot.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
+        otherRoot.layout(0, 0, w, HEIGHT); h.start(); globalLayoutAndSettle();
+        assertSame(cached, panel.getParent()); assertSame(cached, s1.container()); assertSame(s1, Host.instance.current);
+        assertTrue(panel.isShown() && panel.isAttachedToWindow() && panel.getWidth() > 0);
+        assertEquals(0, keys(panel).size()); assertEquals(View.VISIBLE, panel.content.getVisibility());
+        assertFalse(NumberPad.isActive()); stale.performClick(); assertEquals(0, Host.instance.actions);
+    }
+
     @Test public void normalWithoutNativePanelShowsTwelveTouchableKeys() throws Exception {
         assertFalse(Host.instance.nativeSplit);assertNull(s1.container());assertEquals(0,keys(slot).size());
         event(s1);settle();assertPair(false);

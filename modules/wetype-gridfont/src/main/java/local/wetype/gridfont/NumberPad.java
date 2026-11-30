@@ -47,7 +47,8 @@ final class NumberPad {
     private final Method keyboardAttached, floatFlow, flowValue;
     private final java.util.WeakHashMap<View, WeakReference<Watch>> watches = new java.util.WeakHashMap<>();
     private Boolean plainSideOverride, lastPreference;
-    private boolean ready;
+    private ImeInputRoot imeRoot;
+    private boolean ready, reportedKeyboardVersionRejected;
 
     static boolean isActive() {
         Binding binding = active.get();
@@ -207,13 +208,50 @@ final class NumberPad {
             }
         });
         ready = true;
+        if (profile == HostProfile.V59201) {
+            try {
+                // Install independently of all private S1 lifecycle events. Optional: a service
+                // binding failure must leave the existing layout hooks usable (also on 55206).
+                imeRoot = ImeInputRoot.resolve(chineseT9.getClassLoader(), chineseT9, profile,
+                        this::reconcileNativePanel, this::retireOutsideImeRoot);
+                imeRoot.install(module);
+                Log.i("WeTypeSplit", "IME entry 2.7.3: REGISTERED");
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                imeRoot = null;
+                Log.i("WeTypeSplit", "IME entry 2.7.3: REGISTRATION_UNAVAILABLE");
+            }
+        }
+    }
+
+    private boolean inImeRoot(View keyboard) { return imeRoot == null || imeRoot.permits(keyboard); }
+
+    /** The host caches its container field: identity alone no longer proves ownership after reparenting. */
+    private boolean ownsNativePanel(View keyboard, View panel) {
+        if (profile != HostProfile.V59201) return true;
+        if (panel == null || !inImeRoot(panel)) return false;
+        for (android.view.ViewParent p = panel.getParent(); p != null; p = p.getParent())
+            if (p == keyboard) return true;
+        return false;
+    }
+
+    private void retireOutsideImeRoot() {
+        for (View keyboard : new java.util.ArrayList<>(watches.keySet())) {
+            if (keyboard == null || inImeRoot(keyboard)) continue;
+            WeakReference<Watch> ref = watches.remove(keyboard);
+            Watch w = ref == null ? null : ref.get();
+            if (w == null) continue;
+            w.retired = true;
+            keyboard.removeOnAttachStateChangeListener(w);
+            if (w.observer != null && w.observer.isAlive()) w.observer.removeOnPreDrawListener(w);
+            w.observer = null; w.dropPlain(false); w.dropNative();
+        }
     }
 
     private boolean applies(Object keyboard) {
         if (!ready || !chineseT9.isInstance(keyboard)) return false;
         try {
             View keyboardView = (View) keyboard;
-            return keyboardView.getLayoutDirection() == View.LAYOUT_DIRECTION_LTR
+            return inImeRoot(keyboardView) && keyboardView.getLayoutDirection() == View.LAYOUT_DIRECTION_LTR
                     && Entry.supportsVersion(keyboardView.getContext(), profile)
                     && (boolean) splitType.invoke(sideMode.get(null), keyboardTypeValue.invoke(keyboardType.invoke(keyboard)));
         } catch (ReflectiveOperationException | RuntimeException e) {
@@ -231,21 +269,28 @@ final class NumberPad {
 
     /** Called by real S1 attach/show/side events, even when the native split predicate is false. */
     private void reconcileNativePanel(View keyboard) {
-        if (!ready || Looper.myLooper() != Looper.getMainLooper() || !chineseT9.isInstance(keyboard)) return;
+        if (!ready || Looper.myLooper() != Looper.getMainLooper() || !chineseT9.isInstance(keyboard) || !inImeRoot(keyboard)) return;
         WeakReference<Watch> ref = watches.get(keyboard);
         Watch w = ref == null ? null : ref.get();
         if (w == null) {
-            if (!Entry.supportsVersion(keyboard.getContext(), profile)) return;
+            if (!Entry.supportsVersion(keyboard.getContext(), profile)) {
+                if (!reportedKeyboardVersionRejected) {
+                    reportedKeyboardVersionRejected = true;
+                    Log.i("WeTypeSplit", "IME entry 2.7.3: KEYBOARD_VERSION_REJECTED");
+                }
+                return;
+            }
             w = new Watch(keyboard);
             watches.put(keyboard, new WeakReference<>(w));
             keyboard.addOnAttachStateChangeListener(w);
+            w.note(Phase.WATCH_INSTALLED);
         }
         if (keyboard.isAttachedToWindow()) w.observe();
     }
 
     // Fixed layout phases only: no user data, keyboard content, window dimensions or per-key logging.
-    private enum Phase { NOT_CURRENT, TEMPLATE_TRANSITION, FLOATING, KEY_BOUNDS, SLOT_OR_SIZE,
-        WAIT_NATIVE_PANEL, NATIVE_GEOMETRY, NORMAL_ATTACHED, HOST_UNAVAILABLE }
+    private enum Phase { WATCH_INSTALLED, PRE_DRAW_ENTERED, NOT_CURRENT, TEMPLATE_TRANSITION, FLOATING,
+        KEY_BOUNDS, SLOT_OR_SIZE, WAIT_NATIVE_PANEL, NATIVE_GEOMETRY, NORMAL_ATTACHED, HOST_UNAVAILABLE }
 
     private final class Watch implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener,
             PlainT9Pane.Actions {
@@ -254,6 +299,7 @@ final class NumberPad {
         ViewTreeObserver observer;
         PlainT9Pane plain;
         int reported;
+        boolean retired;
         Watch(View keyboard) { this.keyboard = keyboard; }
         void note(Phase phase) {
             int bit = 1 << phase.ordinal();
@@ -262,12 +308,13 @@ final class NumberPad {
             Log.i("WeTypeSplit", "S1 layout: " + phase.name());
         }
         void observe() {
+            if (retired) return;
             ViewTreeObserver tree = keyboard.getViewTreeObserver();
             if (tree != observer && tree.isAlive()) {
                 if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
                 observer = tree; observer.addOnPreDrawListener(this);
+                keyboard.invalidate();
             }
-            keyboard.invalidate();
         }
         void dropPlain(boolean detaching) {
             if (plain != null) { plain.release(detaching); plain = null; }
@@ -277,7 +324,7 @@ final class NumberPad {
             if (b != null && b.keyboard == keyboard) b.remove();
         }
         boolean selected() throws ReflectiveOperationException {
-            return keyboard.isAttachedToWindow() && keyboard.isShown()
+            return inImeRoot(keyboard) && keyboard.isAttachedToWindow() && keyboard.isShown()
                     && keyboard.getLayoutDirection() == View.LAYOUT_DIRECTION_LTR && selectedKeyboard() == keyboard;
         }
         boolean nativeSplit() throws ReflectiveOperationException {
@@ -295,6 +342,8 @@ final class NumberPad {
         @Override public boolean onPreDraw() {
             // Event driven: never post a timer or request another draw just to poll model.N.
             // Initial geometry, model replacement and host panel insertion can settle on different frames.
+            if (retired) return true; // removal can race a TreeObserver listener snapshot on the same thread
+            note(Phase.PRE_DRAW_ENTERED);
             try {
                 if (!selected()) { dropPlain(false); dropNative(); note(Phase.NOT_CURRENT); return true; }
                 Object container = getPanelContainer.invoke(keyboard);
@@ -313,7 +362,7 @@ final class NumberPad {
                     if (container == null) { dropNative(); note(Phase.TEMPLATE_TRANSITION); return true; }
                     Object controller = panelController.get(null);
                     ViewGroup panel = (ViewGroup)getPanel.invoke(controller);
-                    if (panel == null || panel.getParent() != container || !panel.isShown()) {
+                    if (panel == null || panel.getParent() != container || !ownsNativePanel(keyboard, panel) || !panel.isShown()) {
                         dropNative(); note(Phase.WAIT_NATIVE_PANEL); return true;
                     }
                     mount(controller, keyboard);
@@ -351,6 +400,7 @@ final class NumberPad {
             ViewGroup panel = (ViewGroup) getPanel.invoke(controller);
             Binding previous = active.get();
             boolean mine = previous != null && previous.keyboard == keyboard && previous.panel == panel;
+            if (panel == null || !ownsNativePanel(keyboard, panel)) { if (mine) previous.remove(); return; }
             if (!(panel.getLayoutParams() instanceof FrameLayout.LayoutParams params) || panel.getParent() == null
                     || (profile == HostProfile.V59201 && (panel.getWidth() <= 0 || panel.getHeight() <= 0))) {
                 if (mine) previous.remove();
@@ -441,7 +491,7 @@ final class NumberPad {
         }
 
         boolean visible() {
-            if (!keys.isAttachedToWindow() || !keys.isShown() || !keyboard.isShown()
+            if (!inImeRoot(keyboard) || !ownsNativePanel(keyboard, panel) || !keys.isAttachedToWindow() || !keys.isShown() || !keyboard.isShown()
                     || panel.getParent() != owner || keys.getParent() != panel) return false;
             try {
                 return selectedKeyboard() == keyboard;

@@ -40,8 +40,11 @@ jobs:
           gradle-version: '9.6.0'
       - name: Reproduce 2.7.1 on the identical no-panel Android fixture (expected 0 of 12)
         working-directory: modules/wetype-gridfont
-        run: bash ci/require-baseline-red.sh
-      - name: Exercise the revised touch layout and build unsigned release
+        run: bash ci/require-baseline-red.sh 2.7.1
+      - name: Reproduce 2.7.2 with the IME service start but no private S1 event (expected 0 of 12)
+        working-directory: modules/wetype-gridfont
+        run: bash ci/require-baseline-red.sh 2.7.2
+      - name: Exercise the IME service entry and touch layout and build unsigned release
         working-directory: modules/wetype-gridfont
         # Local JVM unit tests use AGP's debug test variant only; no Debug APK is assembled.
         shell: bash
@@ -57,11 +60,13 @@ jobs:
                   tests[case.get('name')] = case.get('classname')
           required = {'normalWithoutNativePanelShowsTwelveTouchableKeys', 'lateModelSideSwitchRepeatedShowAndDetach',
                       'floatingNarrowInvalidGeometryForeignTransformAndOverlayStayNative', 'largeWaitsForItsOwnNativePanelAndRestoresOnReparent',
-                      'cachedTemplatesSurviveNormalLargeNormalTransitions', 'everyNumericButtonDispatchesOnceOnBothSides'}
-          assert required <= tests.keys() and len(tests) >= 9, tests
+                      'cachedTemplatesSurviveNormalLargeNormalTransitions', 'everyNumericButtonDispatchesOnceOnBothSides',
+                      'imeServiceStartWithoutPrivateEventsRendersTwelveKeys', 'imeCreatedRootFindsLateS1AndDeduplicates',
+                      'imeRootReplacementRejectsOldAttachedKeyboard', 'imeNativePanelInCachedForeignContainerIsNeverOwned'}
+          assert required <= tests.keys() and len(tests) >= 13, tests
           print('Verified test cases:', len(tests), ', '.join(sorted(tests)))
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
-              print('2.7.1 control: 0 of 12 (expected). Revised Android fixture passed; not a WeType device test.\n',file=summary)
+              print('Pinned 2.7.1 (no panel) and 2.7.2 (IME service only) controls: each 0 of 12 (expected). New Android fixtures passed; not a WeType device test.\n',file=summary)
               for test in sorted(tests): print('- '+test,file=summary)
           PY
       - name: Sign and verify with the existing release certificate
@@ -88,7 +93,7 @@ jobs:
           inputs=(build/outputs/apk/release/*-unsigned.apk)
           [[ ${#inputs[@]} == 1 ]]
           version=$("$analyzer" manifest version-name "${inputs[0]}")
-          [[ "$version" == 2.7.2-api102 && "$("$analyzer" manifest version-code "${inputs[0]}")" == 13 ]]
+          [[ "$version" == 2.7.3-api102 && "$("$analyzer" manifest version-code "${inputs[0]}")" == 14 ]]
           dir="$RUNNER_TEMP/wetype-release"
           mkdir -p "$dir"
           apk="$dir/wetype-gridfont-$version.apk"
@@ -103,7 +108,7 @@ jobs:
           [[ "$actual" == "$EXPECTED" ]]
           [[ "$("$analyzer" manifest application-id "$apk")" == local.wetype.gridfont ]]
           [[ "$("$analyzer" manifest debuggable "$apk")" == false ]]
-          [[ "$("$analyzer" manifest version-name "$apk")" == "$version" && "$("$analyzer" manifest version-code "$apk")" == 13 ]]
+          [[ "$("$analyzer" manifest version-name "$apk")" == "$version" && "$("$analyzer" manifest version-code "$apk")" == 14 ]]
           [[ "$(unzip -p "$apk" META-INF/xposed/java_init.list)" == local.wetype.gridfont.Entry ]]
           [[ "$(unzip -p "$apk" META-INF/xposed/scope.list)" == com.tencent.wetype ]]
           awk '$0 == "targetApiVersion=102" { found=1 } END { exit !found }' < <(unzip -p "$apk" META-INF/xposed/module.prop)
