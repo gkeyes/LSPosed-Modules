@@ -111,7 +111,7 @@ jobs:
           umask 077
           : "${KEYSTORE:?Configure the module release keystore}"
           : "${STORE_PASSWORD:?Configure the module release keystore password}"
-          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ && "$EXPECTED" == "$(cat SIGNING-CERT-SHA256.txt)" ]]
           key=$(mktemp "$RUNNER_TEMP/module.XXXXXX")
           trap 'rm -f -- "$key"' EXIT
           printf '%s' "$KEYSTORE" | base64 -d > "$key"

@@ -48,3 +48,78 @@ jobs:
       - uses: actions/upload-artifact@v4
         id: upload
         with: {name: Fold4-ThemeRestore-API102, path: modules/theme-import/fold4/dist/, if-no-files-found: error}
+  release-build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1
+        with: {gradle-version: '8.9', cache-read-only: true}
+      - name: Build Fold 4 release
+        working-directory: modules/theme-import/fold4
+        run: gradle --no-daemon :app:lintRelease :app:assembleRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fold4-release-input
+          path: modules/theme-import/fold4/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
+  sign:
+    needs: release-build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: fold4-release-input, path: unsigned}
+      - name: Prepare Android signing tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"'
+      - name: Sign and verify the pinned theme certificate
+        env:
+          THEME_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          THEME_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/fold4.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "${THEME_KEYSTORE:?Configure the existing theme signing key}" | base64 -d > "$key"
+          unset THEME_KEYSTORE
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0" bash modules/theme-import/fold4/scripts/sign-release.sh \
+            unsigned/app-release-unsigned.apk "$key" dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: fold4-signed, path: dist/, if-no-files-found: error, retention-days: 7}
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: fold4-signed, path: dist}
+      - name: Publish immutable versioned assets
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          shopt -s nullglob
+          files=(theme-import-fold4-*.apk)
+          [[ ${#files[@]} -eq 1 ]]
+          apk=${files[0]}
+          tag=${apk%.apk}
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            mkdir compare
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir compare \
+              --pattern "$apk" --pattern SIGNING-CERT-SHA256.txt --pattern SHA256SUMS.txt
+            cmp "$apk" "compare/$apk" && cmp SIGNING-CERT-SHA256.txt compare/SIGNING-CERT-SHA256.txt && cmp SHA256SUMS.txt compare/SHA256SUMS.txt
+            exit
+          fi
+          gh release create "$tag" "$apk" SIGNING-CERT-SHA256.txt SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --latest=false \
+            --notes 'Fold 4 主题导入与混搭，使用固定主题发布证书。旧 Debug 包首次切换需卸载模块后重装。'
