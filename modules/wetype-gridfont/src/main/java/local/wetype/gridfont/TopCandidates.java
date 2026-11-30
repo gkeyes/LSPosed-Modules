@@ -10,9 +10,11 @@ import java.util.function.BooleanSupplier;
 
 /** Keeps the original horizontal candidate view in the native update and selection paths. */
 final class TopCandidates {
-    private static final String HOST = "com.tencent.wetype.plugin.hld.";
-    // 59201 maps each DEX code unit to a distinct line. Q3 calls E0.b at 0x01cd.
-    private static final int ASSOCIATION_CALL_LINE = 462;
+    private static final String HOST = HostProfile.HLD;
+    private final HostProfile.Candidates profile;
+    private final Method updateWords, updateCloud, updateRecommendations, updateVisibility;
+    private final Method hideToolbar, strikeVisibility, associateVisibility, updateKeyboardStatus;
+    private final Method skipDataInLandscape, hideCandidatesInLandscape, isSplitKeyboard;
 
     private enum Guard {
         LOCAL_CANDIDATES,
@@ -21,32 +23,38 @@ final class TopCandidates {
         ASSOCIATION_STATUS
     }
 
-    private TopCandidates() {}
-
-    static void install(Entry module, ClassLoader loader, BooleanSupplier active)
+    TopCandidates(ClassLoader loader, HostProfile.Candidates profile)
             throws ReflectiveOperationException {
+        this.profile = profile;
         Class<?> candidate = Class.forName(HOST + "candidate.ImeCandidateView", false, loader);
-        Class<?> status = Class.forName(HOST + "candidate.c0", false, loader);
+        Class<?> status = Class.forName(HOST + "candidate." + profile.status(), false, loader);
         Class<?> model = Class.forName(HOST + "model.N", false, loader);
         Class<?> landscape = Class.forName(HOST + "utils.E0", false, loader);
-        Class<?> resultType = Class.forName(HOST + "candidate.b0", false, loader);
-        Method updateWords = candidate.getDeclaredMethod("w", ArrayList.class,
+        Class<?> resultType = Class.forName(HOST + "candidate." + profile.result(), false, loader);
+        updateWords = candidate.getDeclaredMethod(profile.updateWords(), ArrayList.class,
                 int.class, boolean.class, boolean.class);
-        Method updateCloud = candidate.getDeclaredMethod("f", ArrayList.class, resultType,
+        updateCloud = candidate.getDeclaredMethod("f", ArrayList.class, resultType,
                 ArrayList.class, Class.forName(HOST + "candidate.u", false, loader));
-        Method updateRecommendations = candidate.getDeclaredMethod("h", List.class, resultType,
+        updateRecommendations = candidate.getDeclaredMethod("h", List.class, resultType,
                 boolean.class, Class.forName("com.tencent.wxhld.info.CloudTextRecommendPosition", false, loader));
-        Method updateVisibility = candidate.getDeclaredMethod("t1", int.class, int.class,
+        updateVisibility = candidate.getDeclaredMethod(profile.updateVisibility(), int.class, int.class,
                 int.class, status);
-        Method hideToolbar = candidate.getDeclaredMethod("l1", int.class, int.class);
-        Method strikeVisibility = candidate.getDeclaredMethod("I0", int.class, int.class,
+        hideToolbar = candidate.getDeclaredMethod(profile.hideToolbar(), int.class, int.class);
+        strikeVisibility = candidate.getDeclaredMethod(profile.strikeVisibility(), int.class, int.class,
                 status, Map.class);
-        Method associateVisibility = candidate.getDeclaredMethod("J0", int.class, status, Map.class);
-        Method updateKeyboardStatus = model.getDeclaredMethod("Q3", boolean.class, boolean.class);
-        Method skipDataInLandscape = model.getDeclaredMethod("a2", int.class);
-        Method hideCandidatesInLandscape = landscape.getDeclaredMethod("a");
-        Method isSplitKeyboard = landscape.getDeclaredMethod("b", int.class);
+        associateVisibility = candidate.getDeclaredMethod(profile.associateVisibility(), int.class, status, Map.class);
+        updateKeyboardStatus = model.getDeclaredMethod(profile.updateKeyboardStatus(), boolean.class, boolean.class);
+        skipDataInLandscape = model.getDeclaredMethod("a2", int.class);
+        hideCandidatesInLandscape = landscape.getDeclaredMethod("a");
+        isSplitKeyboard = landscape.getDeclaredMethod("b", int.class);
+        for (Method guard : new Method[]{skipDataInLandscape, hideCandidatesInLandscape, isSplitKeyboard}) {
+            if (guard.getReturnType() != boolean.class) {
+                throw new NoSuchMethodException("Unexpected split-layout predicate signature: " + guard.getName());
+            }
+        }
+    }
 
+    void install(Entry module, BooleanSupplier active) {
         // These predicates are small enough to be inlined into the host's candidate methods.
         for (Method caller : new Method[]{updateWords, updateCloud, updateRecommendations,
                 updateVisibility, strikeVisibility,
@@ -88,15 +96,13 @@ final class TopCandidates {
                         ? proceedScoped(chain, scope, Guard.CANDIDATE_VISIBILITY) : chain.proceed());
     }
 
-    private static boolean isAssociationStatusCall() {
-        // Inspect the nearest host caller. Q3 also invokes layout and toolbar code indirectly.
+    private boolean isAssociationStatusCall() {
+        // Inspect the nearest host caller; layout and toolbar calls may be nested.
         for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
             String owner = frame.getClassName();
             if (!owner.startsWith(HOST)) continue;
             if (owner.equals(HOST + "utils.E0") && frame.getMethodName().equals("b")) continue;
-            int line = frame.getLineNumber();
-            return owner.equals(HOST + "model.N") && frame.getMethodName().equals("Q3")
-                    && (line == ASSOCIATION_CALL_LINE || line < 0);
+            return profile.isAssociationCaller(frame);
         }
         return false;
     }

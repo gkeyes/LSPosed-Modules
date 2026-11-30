@@ -21,7 +21,7 @@ import java.util.Arrays;
 
 /** Split Chinese T9 layout using WeType's own geometry and key dispatcher. */
 final class NumberPad {
-    private static final String HLD = "com.tencent.wetype.plugin.hld.";
+    private static final String HLD = HostProfile.HLD;
     private static final int NATIVE_KEYBOARD_LEFT = 1;
     private static final int NATIVE_KEYBOARD_RIGHT = 2;
     private static final String DELETE_KEY = "⌫";
@@ -30,10 +30,11 @@ final class NumberPad {
     private static WeakReference<Binding> active = new WeakReference<>(null);
 
     private final Entry module;
+    private final HostProfile profile;
     private final Class<?> chineseT9;
     private final Method keyboardType, keyboardTypeValue, splitType, preferLeft, getKeyboardGravity;
     private final Field sideMode;
-    private final Method getPanel, getContent, alignPanel;
+    private final Method getPanel, getContent, alignPanel, configure, attachPanel, panelTouch;
     private final Field keyboardModel;
     private final Method overlayKeyboard, currentKeyboard;
     private final Method getGravity, setGravity;
@@ -48,14 +49,15 @@ final class NumberPad {
         return binding != null && binding.visible();
     }
 
-    static void install(Entry module, ClassLoader loader) throws ReflectiveOperationException {
-        new NumberPad(module, loader).installHooks(loader);
-    }
-
-    private NumberPad(Entry module, ClassLoader loader) throws ReflectiveOperationException {
+    NumberPad(Entry module, ClassLoader loader, HostProfile profile) throws ReflectiveOperationException {
         this.module = module;
-        Class<?> selfDrawing = type(loader, "keyboard.selfdraw.o");
+        this.profile = profile;
+        HostProfile.Pad names = profile.pad;
+        Class<?> selfDrawing = type(loader, "keyboard.selfdraw." + names.drawingView());
         chineseT9 = type(loader, "keyboard.selfdraw.S1ChineseT9Keyboard");
+        if (!View.class.isAssignableFrom(selfDrawing) || !selfDrawing.isAssignableFrom(chineseT9)) {
+            throw new NoSuchMethodException("Unexpected T9 view hierarchy");
+        }
         keyboardType = chineseT9.getMethod("getKeyboardType");
         Class<?> keyboardTypeClass = keyboardType.getReturnType();
         keyboardTypeValue = keyboardTypeClass.getMethod("c");
@@ -65,40 +67,42 @@ final class NumberPad {
         splitType = sidePreference.getMethod("b", int.class);
         preferLeft = sidePreference.getMethod("c");
         Class<?> controller = type(loader, "alternativet9.a");
-        alignPanel = controller.getMethod("e", selfDrawing, Class.forName("wc.a", false, loader));
+        alignPanel = controller.getMethod("e", selfDrawing, Class.forName(names.alignCallback(), false, loader));
         getPanel = controller.getMethod("i");
+        if (!ViewGroup.class.isAssignableFrom(getPanel.getReturnType())) {
+            throw new NoSuchMethodException("Unexpected alternate panel view");
+        }
         getContent = getPanel.getReturnType().getDeclaredMethod("getContainer");
         getContent.setAccessible(true);
         Class<?> keyboardState = type(loader, "model.N");
         keyboardModel = keyboardState.getField("a");
-        overlayKeyboard = keyboardState.getMethod("p0");
-        currentKeyboard = keyboardState.getMethod("l0");
+        overlayKeyboard = keyboardState.getMethod(names.overlayKeyboard());
+        currentKeyboard = keyboardState.getMethod(names.currentKeyboard());
         Class<?> config = type(loader, "keyboard.selfdraw.bean.KeyboardConfig");
         getGravity = config.getMethod("getGravity");
         setGravity = config.getMethod("setGravity", Integer.class);
 
         Class<?> keyDispatcher = type(loader, "key.d");
         dispatcher = keyDispatcher.getField("a");
-        Class<?> key = Class.forName("wa.h", false, loader);
+        Class<?> key = Class.forName(names.textKey(), false, loader);
         textKey = key.getConstructor(String.class);
         keyPress = keyDispatcher.getMethod("Q", key);
         Class<?> inputState = type(loader, "model.i0");
         inputModel = inputState.getField("a");
-        pendingEmpty = inputState.getMethod("B3");
+        pendingEmpty = inputState.getMethod(names.pendingEmpty());
         Class<?> deleteParams = type(loader, "keyboard.s$a");
         Class<?> deleteStatus = type(loader, "keyboard.s$b");
         deleteKey = deleteParams.getConstructor(int.class, int.class, deleteStatus);
         lastDeleteStatus = deleteStatus.getField("c");
         functionKey = keyDispatcher.getMethod("O", int.class, Object.class);
-        style = new NumberPadStyle(selfDrawing);
+        style = new NumberPadStyle(selfDrawing, names.findKey());
+        configure = selfDrawing.getDeclaredMethod(names.configure(), config);
+        attachPanel = controller.getMethod("a", ViewGroup.class,
+                Class.forName(names.actionListener(), false, loader));
+        panelTouch = getPanel.getReturnType().getMethod("dispatchTouchEvent", MotionEvent.class);
     }
 
-    private void installHooks(ClassLoader loader) throws ReflectiveOperationException {
-        Method configure = type(loader, "keyboard.selfdraw.o")
-                .getDeclaredMethod("Q1", getGravity.getDeclaringClass());
-        Method attachPanel = getPanel.getDeclaringClass().getMethod("a", ViewGroup.class,
-                Class.forName("wa.f", false, loader));
-        Method panelTouch = getPanel.getReturnType().getMethod("dispatchTouchEvent", MotionEvent.class);
+    void installHooks() {
         module.hook(configure).intercept(chain -> {
             if (!applies(chain.getThisObject())) return chain.proceed();
             Object config = chain.getArg(0);
@@ -166,7 +170,7 @@ final class NumberPad {
         try {
             View keyboardView = (View) keyboard;
             return keyboardView.getLayoutDirection() == View.LAYOUT_DIRECTION_LTR
-                    && Entry.supportsVersion(keyboardView.getContext())
+                    && Entry.supportsVersion(keyboardView.getContext(), profile)
                     && (boolean) splitType.invoke(sideMode.get(null), keyboardTypeValue.invoke(keyboardType.invoke(keyboard)));
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;

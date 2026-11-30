@@ -13,7 +13,7 @@ import android.view.View;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/** Resolved key appearance and position from the WeType 4.0.1 self-drawn keyboard. */
+/** Resolved key appearance and position from WeType's self-drawn keyboard. */
 final class NumberPadStyle {
     private static final String[] ROW_KEYS = {"S1_key_2", "S1_key_5", "S1_key_8", "num"};
     static final int COLUMN_GAP = ROW_KEYS.length * 2;
@@ -24,8 +24,8 @@ final class NumberPadStyle {
     private final Method fill, corner, border, pressedOverlay, shadow, shadowHeight, textSize;
     private final Field textColor, pressedTextColor;
 
-    NumberPadStyle(Class<?> keyboard) throws ReflectiveOperationException {
-        findKey = keyboard.getMethod("w1", String.class, boolean.class);
+    NumberPadStyle(Class<?> keyboard, String findKeyName) throws ReflectiveOperationException {
+        findKey = keyboard.getMethod(findKeyName, String.class, boolean.class);
         Class<?> key = findKey.getReturnType();
         drawRect = key.getMethod("t");
         fill = key.getMethod("i");

@@ -35,9 +35,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
-      - name: Build debug APK
+      - name: Test compatibility profiles and build debug APK
         working-directory: modules/wetype-gridfont
-        run: gradle --no-daemon --stacktrace assembleDebug
+        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
       - name: Verify module metadata and signature
         working-directory: modules/wetype-gridfont
         run: |
@@ -46,7 +46,9 @@ jobs:
           unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx local.wetype.gridfont.Entry
           unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx com.tencent.wetype
           unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx targetApiVersion=102
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" | awk -v expected="name='local.wetype.gridfont.preview'" '$1 == "package:" && $2 == expected {ok=1} END {exit !ok}'
+          "$tools/apksigner" verify "$apk"
       - uses: actions/upload-artifact@v4
         id: upload
         with:
