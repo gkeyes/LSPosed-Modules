@@ -10,6 +10,14 @@ android {
         versionCode 1
         versionName '1.0'
     }
+    buildTypes {
+        release {
+            // 正式包由 CI 用固定证书签名：先产出 unsigned APK，再 apksigner 签名。
+            minifyEnabled false
+            shrinkResources false
+            debuggable false
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21

@@ -3,14 +3,19 @@ set +x
 set -euo pipefail
 umask 077
 
+# 用法：MODULES="HAPTIC WETYPE" WORKFLOW=module-releases.yml \
+#         scripts/configure-module-release-signing.sh <backup_dir>
+# 默认配置 HAPTIC/WETYPE 并触发 module-releases.yml；传 MODULES/WORKFLOW 可复用给别的发布工作流。
 repo=gkeyes/LSPosed-Modules
 backup_dir=${1:?Pass an absolute directory for the encrypted PKCS12 backups}
 [[ "$backup_dir" == /* && -d "$backup_dir" ]]
 [[ $(gh api user --jq .login) == gkeyes ]]
 [[ $(gh api "repos/$repo" --jq .permissions.admin) == true ]]
+read -r -a modules <<< "${MODULES:-HAPTIC WETYPE}"
+workflow=${WORKFLOW:-module-releases.yml}
 
 trap 'unset MODULE_STORE_PASSWORD' EXIT
-for module in HAPTIC WETYPE; do
+for module in "${modules[@]}"; do
   key="$backup_dir/$module-release.p12"
   pin_name="${module}_RELEASE_CERT_SHA256"
   key_name="${module}_RELEASE_KEYSTORE_BASE64"
@@ -56,4 +61,4 @@ for module in HAPTIC WETYPE; do
   unset MODULE_STORE_PASSWORD
 done
 
-gh workflow run module-releases.yml --ref main --repo "$repo"
+gh workflow run "$workflow" --ref main --repo "$repo"

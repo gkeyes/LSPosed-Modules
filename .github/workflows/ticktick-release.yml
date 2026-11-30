@@ -1,0 +1,194 @@
+name: ticktick-local-pro release
+
+# 正式发布：assembleRelease 产出 unsigned APK → 固定证书签名 → 校验 → 建 Release。
+# 仅手动触发，避免普通提交误发正式包。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ticktick-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      MODULE: ticktick-local-pro
+      PACKAGE: local.ticktick.localpro
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK platform 37
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-37.0" "build-tools;37.0.0"'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: current
+
+      - name: Assemble unsigned release
+        working-directory: modules/ticktick-local-pro
+        run: |
+          set -eo pipefail
+          gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee /tmp/build.log
+          shopt -s nullglob
+          inputs=(build/outputs/apk/release/*-unsigned.apk)
+          [[ ${#inputs[@]} == 1 ]]
+          printf 'INPUT=%s\n' "${inputs[0]}" >> "$GITHUB_ENV"
+
+      - name: Verify unsigned APK
+        working-directory: modules/ticktick-local-pro
+        env:
+          ANALYZER: ${{ env.ANDROID_HOME }}/cmdline-tools/latest/bin/apkanalyzer
+        run: |
+          set -euo pipefail
+          apk="$INPUT"
+          "$ANALYZER" manifest print "$apk" > "$RUNNER_TEMP/manifest.xml"
+          python3 - "$RUNNER_TEMP/manifest.xml" "$PACKAGE" <<'PY'
+          import sys
+          from xml.etree import ElementTree as ET
+
+          root = ET.parse(sys.argv[1]).getroot()
+          name = '{http://schemas.android.com/apk/res/android}name'
+          categories = {item.get(name) for item in root.iter('category')}
+          assert root.get('package') == sys.argv[2], 'Unexpected package name'
+          assert 'android.intent.category.LAUNCHER' not in categories, 'Must not be launchable'
+          assert not any(item.tag in ('activity', 'activity-alias') for item in root.iter()), \
+              'Module must not declare activities'
+          PY
+          version=$("$ANALYZER" manifest version-name "$apk")
+          code=$("$ANALYZER" manifest version-code "$apk")
+          [[ "$version" =~ ^[0-9][a-zA-Z0-9.-]*$ && "$code" =~ ^[1-9][0-9]*$ ]]
+          [[ "$("$ANALYZER" manifest debuggable "$apk")" == false ]]
+          prop=$(unzip -p "$apk" META-INF/xposed/module.prop)
+          [[ "$(awk -F= '$1=="version"{print $2}' <<< "$prop")" == "$version" ]]
+          [[ "$(awk -F= '$1=="versionCode"{print $2}' <<< "$prop")" == "$code" ]]
+          grep -Fx 'minApiVersion=102' <<< "$prop"
+          grep -Fx 'targetApiVersion=102' <<< "$prop"
+          grep -Fx 'cn.ticktick.task' <(unzip -p "$apk" META-INF/xposed/scope.list)
+          grep -Fx 'local.ticktick.localpro.Entry' <(unzip -p "$apk" META-INF/xposed/java_init.list)
+          python3 - "$apk" <<'PY'
+          import re
+          import struct
+          import sys
+          import zipfile
+
+          found = set()
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for name in z.namelist():
+                  if not re.fullmatch(r'classes(?:\d+)?\.dex', name):
+                      continue
+                  d = z.read(name)
+                  u = lambda off: struct.unpack_from('<I', d, off)[0]
+                  for i in range(u(96)):
+                      typ = u(u(100) + 32 * i)
+                      idx = u(u(68) + 4 * typ)
+                      pos = u(u(60) + 4 * idx)
+                      while d[pos] & 128:
+                          pos += 1
+                      pos += 1
+                      found.add(d[pos:d.index(b'\0', pos)])
+          assert b'Llocal/ticktick/localpro/Entry;' in found, 'Entry class missing from DEX'
+          PY
+
+      - name: Sign and verify APK
+        id: signed
+        working-directory: modules/ticktick-local-pro
+        env:
+          KEYSTORE: ${{ secrets.TICKTICK_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.TICKTICK_RELEASE_STORE_PASSWORD }}
+          EXPECTED: ${{ vars.TICKTICK_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE:?Configure the TICKTICK_RELEASE_KEYSTORE_BASE64 secret}"
+          : "${STORE_PASSWORD:?Configure the TICKTICK_RELEASE_STORE_PASSWORD secret}"
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          apk_input="$INPUT"
+          key=$(mktemp "$RUNNER_TEMP/module.XXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          unset KEYSTORE
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          version=$("$analyzer" manifest version-name "$apk_input")
+          code=$("$analyzer" manifest version-code "$apk_input")
+          mkdir -p "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          apk="$MODULE-$version.apk"
+          "$tools/zipalign" -P 16 -f 4 "$GITHUB_WORKSPACE/modules/$MODULE/$apk_input" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias release \
+            --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --v4-signing-enabled false \
+            --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          unset STORE_PASSWORD
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          signers=$("$tools/apksigner" verify --print-certs "$apk")
+          actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$signers")
+          [[ "$actual" == "$EXPECTED" ]]
+          [[ "$("$analyzer" manifest application-id "$apk")" == "$PACKAGE" ]]
+          [[ "$("$analyzer" manifest debuggable "$apk")" == false ]]
+          unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx 'targetApiVersion=102'
+          test -n "$(unzip -p "$apk" META-INF/xposed/java_init.list)"
+          printf '%s\n' "$actual" > SIGNING-CERT-SHA256.txt
+          sha256sum "$apk" > SHA256SUMS.txt
+          {
+            printf 'tag=%s-%s-%s-api102\n' "$MODULE" "$code" "$version"
+            printf 'apk=%s\n' "$apk"
+            printf 'title=滴答清单 Local Pro %s（%s）\n' "$version" "$code"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Write release notes
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          cat > "$RUNNER_TEMP/release/RELEASE-NOTES.md" <<'EOF'
+          滴答清单 Local Pro 1.0（1），目标 `cn.ticktick.task` 8.2.4.0（8240），LSPosed API 102。
+
+          - Pro 判定集中在 `com.ticktick.task.data.User#isPro()`，改为「真实账号兜底」逻辑：空对象探测不命中，账号未被标记时按 Pro 分支运行。
+          - 覆盖 UI 门禁、本地限额、主题/音效/自习室/打印分享等依赖 `isPro()` 的入口。
+          - 不改动滴答清单官方 APK 与签名；保险起见切断签名证书 MD5 上报与强制登出路径。
+
+          **注意**
+
+          - 服务端仍是权威：日历订阅等接口按账号真实等级校验，本地补丁放行不了；多端同步的 Pro 专属数据可能拿不到。
+          - 本版完成静态审阅与构建核验，未做真机/账号回归。账号若已被服务端判定异常，任何本地手段都无效。
+          - 固定证书签名，后续版本可覆盖升级；此前未发布过正式包，无需卸载旧版。
+          - 安装后在 LSPosed 中启用模块，作用域选「滴答清单」，然后重启应用。
+
+          附件 `SHA256SUMS.txt` 记录文件哈希，`SIGNING-CERT-SHA256.txt` 记录签名证书。
+          EOF
+
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.signed.outputs.tag }}
+          APK: ${{ steps.signed.outputs.apk }}
+          TITLE: ${{ steps.signed.outputs.title }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release $TAG already exists; nothing to publish."
+            exit 0
+          fi
+          # 构建期间 main 可能被状态回写提交推进；模块和发布工作流没变才发布。
+          git -C "$GITHUB_WORKSPACE" -c 'credential.helper=!gh auth git-credential' \
+            fetch --quiet --no-tags --depth=1 origin refs/heads/main
+          target=$(git -C "$GITHUB_WORKSPACE" rev-parse FETCH_HEAD)
+          if ! git -C "$GITHUB_WORKSPACE" diff --quiet "$GITHUB_SHA" "$target" -- \
+              "modules/$MODULE" .github/workflows/ticktick-release.yml; then
+            echo "::error::Module or release workflow changed during the build. Run again on main."
+            exit 1
+          fi
+          gh release create "$TAG" "$APK" SHA256SUMS.txt SIGNING-CERT-SHA256.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$target" --title "$TITLE" \
+            --notes-file RELEASE-NOTES.md --latest=false
