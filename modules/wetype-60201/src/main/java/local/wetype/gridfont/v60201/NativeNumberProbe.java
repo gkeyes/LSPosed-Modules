@@ -11,6 +11,14 @@ import java.util.List;
 final class NativeNumberProbe implements NativeNumberAccess {
     private final NativeNumberInflation factory;
     private final NativeNumberLiveKeys keys;
+    private Scene60201.State rejectedMeasure;
+
+    @Override public Scene60201.State rejectedMeasureReason() { return rejectedMeasure; }
+
+    private Prepared reject(Scene60201.State reason) {
+        rejectedMeasure = reason;
+        return null;
+    }
 
     record Prepared(ViewGroup nativeView, NativeNumberBounds.Placement placement,
                     int canvasWidth, int canvasHeight) {}
@@ -50,27 +58,35 @@ final class NativeNumberProbe implements NativeNumberAccess {
      */
     @Override public Prepared measure(ViewGroup containingSlot, int stockWidth, int stockHeight, Rect sideInWindow,
                      List<Rect> protectedRegions, int minHit) {
+        rejectedMeasure = null;
+        Scene60201.State step = Scene60201.State.S4_LAYOUT_REJECTED;
         if (Looper.myLooper() != Looper.getMainLooper() || containingSlot == null
                 || !containingSlot.isAttachedToWindow() || stockWidth <= 0 || stockHeight <= 0
                 || stockWidth >= (1 << 24) || stockHeight >= (1 << 24)
-                || sideInWindow == null || sideInWindow.isEmpty()) return null;
+                || sideInWindow == null || sideInWindow.isEmpty()) return reject(step);
         try {
+            step = Scene60201.State.S4_INFLATION_REJECTED;
             View view = factory.createDetached(containingSlot.getContext(), containingSlot);
-            if (!(view instanceof ViewGroup s4) || s4.isAttachedToWindow() || s4.getParent() != null) return null;
+            if (!(view instanceof ViewGroup s4) || s4.isAttachedToWindow() || s4.getParent() != null) return reject(step);
+            step = Scene60201.State.S4_LAYOUT_REJECTED;
             // Native XML may construct support views for the full 123 screen. Leave those owned
             // children available for native lookups but never display or hit any of them.
-            if (!knownSupportViews(s4)) return null;
+            if (!knownSupportViews(s4)) return reject(step);
             hideSupportViews(s4);
             s4.measure(exact(stockWidth), exact(stockHeight));
-            if (s4.getMeasuredWidth() != stockWidth || s4.getMeasuredHeight() != stockHeight) return null;
+            if (s4.getMeasuredWidth() != stockWidth || s4.getMeasuredHeight() != stockHeight) return reject(step);
             s4.layout(0, 0, stockWidth, stockHeight);
             if (!factory.valid(s4) || s4.getWidth() != stockWidth || s4.getHeight() != stockHeight
-                    || s4.getParent() != null || !s4.getMatrix().isIdentity() || !supportViewsHidden(s4)) return null;
+                    || s4.getParent() != null || !s4.getMatrix().isIdentity() || !supportViewsHidden(s4)) return reject(step);
+            step = Scene60201.State.S4_KEY_MAP_REJECTED;
+            var nativeKeys = keys.snapshot(s4, 0, 0);
+            if (nativeKeys == null) return reject(step);
+            step = Scene60201.State.S4_PLACEMENT_REJECTED;
             var where = NativeNumberBounds.place(sideInWindow, stockWidth, stockHeight,
-                    protectedRegions, keys.snapshot(s4, 0, 0), minHit);
-            return where == null ? null : new Prepared(s4, where, stockWidth, stockHeight);
+                    protectedRegions, nativeKeys, minHit);
+            return where == null ? reject(step) : new Prepared(s4, where, stockWidth, stockHeight);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            return null;
+            return reject(step);
         }
     }
 

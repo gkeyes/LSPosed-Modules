@@ -1,5 +1,7 @@
 package local.wetype.gridfont.v60201;
 
+import android.app.Application;
+import android.app.Instrumentation;
 import android.content.pm.ApplicationInfo;
 import android.inputmethodservice.InputMethodService;
 import android.os.Looper;
@@ -12,7 +14,7 @@ import io.github.libxposed.api.XposedModule;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** An independent module for the examined 4.0.2 binary. No legacy implementation or profiles. */
 public final class Module60201 extends XposedModule {
@@ -24,19 +26,28 @@ public final class Module60201 extends XposedModule {
     private final HostFactory bindings;
     private String process;
     private volatile boolean installed;
-    private final AtomicLong phases = new AtomicLong();
+    private final DiagnosticTrace phases;
+    private final DiagnosticBridge diagnostics;
+    private volatile ApplicationInfo diagnosticsIdentity;
+    private final AtomicReference<HookHandle> bootstrap = new AtomicReference<>();
     interface NativeFactory { NativeNumberAccess connect(Module60201 module, ClassLoader loader); }
     private final NativeFactory nativeFactory;
-    public Module60201() { this(Build60201::archive, HostKeys::new, NativeNumberProbe::connect); }
-    // Retains the historical fixture baseline on this isolated prototype branch only.
+
+    public Module60201() { this(Build60201::archive, HostKeys::new, NativeNumberProbe::connect, true); }
+    // Retained fixture-only constructors: the historical comparator doesn't open cross-app IPC.
     Module60201(ArchiveCheck archive, HostFactory bindings) { this(archive, bindings, null); }
-    Module60201(ArchiveCheck archive, HostFactory bindings, NativeFactory nativeFactory) {
+    Module60201(ArchiveCheck archive, HostFactory bindings, NativeFactory nativeFactory) { this(archive, bindings, nativeFactory, false); }
+    private Module60201(ArchiveCheck archive, HostFactory bindings, NativeFactory nativeFactory, boolean connectDiagnostics) {
         this.archive = archive; this.bindings = bindings; this.nativeFactory = nativeFactory;
+        phases = new DiagnosticTrace(this::writePhase, !connectDiagnostics);
+        diagnostics = connectDiagnostics ? new DiagnosticBridge(phases) : null;
     }
 
     @Override public void onModuleLoaded(ModuleLoadedParam p) {
         process = p.getProcessName();
-        if (Build60201.PROCESS.equals(process)) trace(Scene60201.State.MODULE_LOADED);
+        if (!Build60201.PROCESS.equals(process)) return;
+        trace(Scene60201.State.MODULE_LOADED);
+        installDiagnosticBootstrap();
     }
 
     @Override public void onPackageReady(PackageReadyParam p) {
@@ -73,14 +84,39 @@ public final class Module60201 extends XposedModule {
         }
     }
 
-    // LSPosed's exported module logs are separate from the short-lived Android main log.
-    // Both outputs use only compile-time phase names, never paths, input, or exception messages.
-    private void trace(Scene60201.State phase) {
-        long bit = 1L << phase.ordinal();
-        if ((phases.getAndUpdate(old -> old | bit) & bit) != 0) return;
+    private void trace(Scene60201.State phase) { phases.record(phase); }
+
+    // LSPosed's exported module logs are separate from Android main. Only bounded names go to either.
+    private void writePhase(Scene60201.State phase) {
         Log.i("WeType60201", phase.name());
-        try { log(Log.INFO, "WeType60201", phase.name()); }
-        catch (RuntimeException | LinkageError unavailable) { /* no effect on module initialization */ }
+        log(Log.INFO, "WeType60201", phase.name());
+    }
+
+    private void installDiagnosticBootstrap() {
+        if (diagnostics == null) return;
+        try {
+            diagnosticsIdentity = getModuleApplicationInfo();
+            if (diagnosticsIdentity == null) return;
+            // Scoped to :hld; observe normal Application creation once, without changing its outcome.
+            // This runs even when the archive/registration gate later rejects the keyboard hooks.
+            Method create = Instrumentation.class.getDeclaredMethod("callApplicationOnCreate", Application.class);
+            bootstrap.set(hook(create).intercept(chain -> {
+                Object result = chain.proceed();
+                if (chain.getArg(0) instanceof Application app) attachDiagnostics(app);
+                return result;
+            }));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            // Existing service/layout entry can still attach once it has the actual Application.
+        }
+    }
+
+    private void attachDiagnostics(Application app) {
+        if (diagnostics == null) return;
+        try {
+            if (!diagnostics.attach(app, diagnosticsIdentity)) return;
+            HookHandle once = bootstrap.getAndSet(null);
+            if (once != null) once.unhook();
+        } catch (RuntimeException | LinkageError unavailable) { /* diagnostic only */ }
     }
 
     /** One transaction: on any failure disarm and undo the partial service set, not the layout path. */
@@ -107,6 +143,7 @@ public final class Module60201 extends XposedModule {
                         Object instance=chain.getThisObject();
                         if(event==finish || event==hide || event==destroy)scene.end(instance,event==destroy);
                         else {
+                            if (diagnostics != null && instance instanceof InputMethodService ime) attachDiagnostics(ime.getApplication());
                             Object root=event==create?result:inputRoot.get(instance);
                             scene.open(instance,root instanceof ViewGroup g?g:null);
                         }

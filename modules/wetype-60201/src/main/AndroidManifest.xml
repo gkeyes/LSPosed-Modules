@@ -1,5 +1,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="${applicationId}.permission.DIAGNOSTICS" android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.DIAGNOSTICS" />
     <application
         android:label="${moduleLabel}"
-        android:allowBackup="false" />
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <activity
+            android:name=".DiagnosticActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".DiagnosticResultReceiver" android:exported="false" />
+    </application>
 </manifest>

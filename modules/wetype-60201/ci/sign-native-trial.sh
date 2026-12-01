@@ -22,7 +22,7 @@ export trial_pass
 keytool -genkeypair -keystore "$private/trial.p12" -storetype PKCS12 -alias native-trial \
   -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=WeType Native Trial,OU=Temporary GitHub Actions Build' \
   -storepass:env trial_pass -keypass:env trial_pass -noprompt
-name=wetype-gridfont-native-trial-2-60201.apk
+name=wetype-gridfont-diagnostics-60201.apk
 apk="$root/$name"
 tools="${ANDROID_HOME:?}/build-tools/36.0.0"
 "$tools/zipalign" -P 16 -f 4 "${inputs[0]}" "$private/aligned.apk"

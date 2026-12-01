@@ -10,12 +10,12 @@ android {
     compileSdk 37
     buildToolsVersion '36.0.0'
     defaultConfig {
-        applicationId(nativeTrial ? 'local.wetype.gridfont.nativetrial2' : 'local.wetype.gridfont')
+        applicationId(nativeTrial ? 'local.wetype.gridfont.nativetrial3' : 'local.wetype.gridfont')
         minSdk 26
         targetSdk 35
-        versionCode(nativeTrial ? 2 : 18)
-        versionName(nativeTrial ? '60201-native-trial.2' : '3.0.3-60201')
-        manifestPlaceholders = [moduleLabel: nativeTrial ? '微信输入法双栏九键 · 原生试验 2 (60201)' : '微信输入法双栏九键 · 4.0.2 (60201)']
+        versionCode(nativeTrial ? 3 : 18)
+        versionName(nativeTrial ? '60201-native-diagnostics.3' : '3.0.3-60201')
+        manifestPlaceholders = [moduleLabel: nativeTrial ? '微信输入法双栏九键 · 原生诊断 (60201)' : '微信输入法双栏九键 · 4.0.2 (60201)']
     }
     buildTypes {
         release {

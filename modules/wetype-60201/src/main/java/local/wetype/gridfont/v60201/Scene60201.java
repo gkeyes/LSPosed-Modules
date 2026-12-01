@@ -17,7 +17,9 @@ final class Scene60201 {
         NO_TARGET, MULTIPLE, FLOATING, GEOMETRY, WAIT_WIDE, MOUNTED, FINISHED, HOST_SKIP,
         NATIVE_BINDING_UNAVAILABLE, NATIVE_ADJUST_READY, NATIVE_REGION_WAIT, NATIVE_PROBE_REJECTED,
         NATIVE_STAGE_REJECTED, NATIVE_STAGED, NATIVE_POST_LAYOUT_REJECTED,
-        MODULE_LOADED, PACKAGE_READY, ARCHIVE_REJECTED, REGISTRATION_UNAVAILABLE, WIDE_BINDING_UNAVAILABLE }
+        MODULE_LOADED, PACKAGE_READY, ARCHIVE_REJECTED, REGISTRATION_UNAVAILABLE, WIDE_BINDING_UNAVAILABLE,
+        HOST_VERSION_REJECTED, WIDE_OWNER_UNAVAILABLE, S4_INFLATION_REJECTED, S4_LAYOUT_REJECTED,
+        S4_KEY_MAP_REJECTED, S4_PLACEMENT_REJECTED }
     private final HostApi host;
     private final Class<?> base;
     private final WeakHashMap<Object,Boolean> deadServices=new WeakHashMap<>();
@@ -36,7 +38,7 @@ final class Scene60201 {
         if(deadServices.containsKey(service))return;
         if(root==null){if(owner.get()==service)clear();return;}
         if(current!=null && current.root==root && owner.get()==service){current.arm();return;}
-        if(!Build60201.installed(root.getContext()))return;
+        if (!Build60201.installed(root.getContext())) { note(State.HOST_VERSION_REJECTED); return; }
         Object old=owner.get();if(old!=null && old!=service)deadServices.put(old,true);
         owner=new WeakReference<>(service);serviceKnown=true;
         bind(root);note(State.INPUT_ROOT);
@@ -55,7 +57,8 @@ final class Scene60201 {
         while(v!=null){
             if(v instanceof ViewGroup g && (Module60201.H+"view.ImeRootView").equals(v.getClass().getName())){
                 if(current==null || !current.root.isAttachedToWindow()){
-                    if(Build60201.installed(v.getContext())){bind(g);note(State.DRAWING_ROOT);}
+                    if (Build60201.installed(v.getContext())) { bind(g); note(State.DRAWING_ROOT); }
+                    else note(State.HOST_VERSION_REJECTED);
                 }
                 break;
             }
@@ -105,9 +108,9 @@ final class Scene60201 {
                     nativeProbe.protectedStock(k, host.keyboardClass()));
         }
         void stageNative(View k, FrameLayout slot, long now) {
+            if (keyboard != k) note(State.FOUND_T9);
             keyboard = k;
             if (nativeProbe == null) { note(State.NATIVE_BINDING_UNAVAILABLE); return; }
-            note(State.FOUND_T9);
             if (nativeLease != null) {
                 if (nativeLease.belongs(slot, NativeNumberHostRegion.original(slot))) {
                     if (nativeLease.publish()) {
@@ -146,6 +149,8 @@ final class Scene60201 {
                     figure.side(), figure.protectedRegions(), minHit);
             if (prepared == null) {
                 note(State.NATIVE_PROBE_REJECTED);
+                State reason = nativeProbe.rejectedMeasureReason();
+                if (reason != null) note(reason);
                 retryNative(now);
                 return;
             }
@@ -204,7 +209,11 @@ final class Scene60201 {
                 FrameLayout slot=SlotBoard.templateSlot(k);
                 if(slot==null){reset();note(State.WAIT_WIDE);return true;}
                 if(host.floating()){reset();note(State.FLOATING);return true;}
-                if(wide==null || !wide.owns(k,root)){reset();note(State.WAIT_WIDE);return true;}
+                if (wide == null || !wide.owns(k, root)) {
+                    reset();
+                    note(wide == null ? State.WIDE_BINDING_UNAVAILABLE : State.WIDE_OWNER_UNAVAILABLE);
+                    return true;
+                }
                 if (nativeOnly) {
                     stageNative(k, slot, now);
                     return true; // never fall back to synthetic keys on a real production entry
