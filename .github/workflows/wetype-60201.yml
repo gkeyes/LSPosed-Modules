@@ -1,6 +1,11 @@
 name: WeType 4.0.2 (60201) release
 on:
   workflow_dispatch:
+    inputs:
+      native_trial:
+        description: 'Build an isolated, temporary-signed device trial from the prototype branch'
+        type: boolean
+        default: false
   push:
     paths:
       - 'modules/wetype-60201/**'
@@ -129,6 +134,7 @@ jobs:
           REGISTRATION_SOURCE_SHA: ${{ steps.registration.outputs.source_sha }}
           REGISTRATION_IME_SHA: ${{ steps.registration.outputs.ime_sha }}
           OUTER_IME_SHA: ${{ steps.outer.outputs.ime_sha }}
+          WETYPE_NATIVE_TRIAL: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wetype-native-digit-prototype' && inputs.native_trial && 'true' || 'false' }}
         run: python3 -B ci/test_gate.py green
       - name: Diagnose Green JVM or assemble failure
         if: failure()
@@ -155,6 +161,22 @@ jobs:
           if not found:
               print("No failing JUnit XML; Green failed before or after the test phase.")
           PY
+      - name: Sign and verify the isolated native trial
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wetype-native-digit-prototype' && inputs.native_trial
+        env:
+          WETYPE_NATIVE_TRIAL: 'true'
+        run: bash ci/sign-native-trial.sh
+      - name: Upload isolated device trial and verification evidence
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wetype-native-digit-prototype' && inputs.native_trial
+        uses: actions/upload-artifact@v4
+        with:
+          name: wetype-60201-native-trial
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/wetype-60201-native-trial/wetype-gridfont-native-trial-60201.apk
+            ${{ runner.temp }}/wetype-60201-native-trial/SHA256SUMS.txt
+            ${{ runner.temp }}/wetype-60201-native-trial/SIGNING-CERT-SHA256.txt
       - name: Sign and verify the only 3.0.3 release APK
         if: github.ref == 'refs/heads/wetype-60201-only'
         env:

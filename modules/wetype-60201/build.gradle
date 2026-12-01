@@ -2,16 +2,20 @@ plugins {
     id 'com.android.application' version '9.2.1'
 }
 
+// The cloud trial must never be installable as an update to the existing module.
+def nativeTrial = providers.environmentVariable('WETYPE_NATIVE_TRIAL').orElse('false').get() == 'true'
+
 android {
     namespace 'local.wetype.gridfont.v60201'
     compileSdk 37
     buildToolsVersion '36.0.0'
     defaultConfig {
-        applicationId 'local.wetype.gridfont'
+        applicationId(nativeTrial ? 'local.wetype.gridfont.nativetrial' : 'local.wetype.gridfont')
         minSdk 26
         targetSdk 35
-        versionCode 18
-        versionName '3.0.3-60201'
+        versionCode(nativeTrial ? 1 : 18)
+        versionName(nativeTrial ? '60201-native-trial' : '3.0.3-60201')
+        manifestPlaceholders = [moduleLabel: nativeTrial ? '微信输入法双栏九键 · 原生试验 (60201)' : '微信输入法双栏九键 · 4.0.2 (60201)']
     }
     buildTypes {
         release {

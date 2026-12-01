@@ -30,13 +30,15 @@ def require(ok, why):
         raise SystemExit(why)
 
 
-def check_manifest(apk):
+def check_manifest(apk, trial=False):
     analyzer = Path(os.environ['ANDROID_HOME']) / 'cmdline-tools/latest/bin/apkanalyzer'
     decoded = subprocess.check_output([analyzer, 'manifest', 'print', apk])
     m = ET.fromstring(decoded)
     a = '{http://schemas.android.com/apk/res/android}'
-    require(m.tag == 'manifest' and m.get('package') == 'local.wetype.gridfont', 'Wrong application ID')
-    require(m.get(a + 'versionName') == '3.0.3-60201' and int(m.attrib[a + 'versionCode'], 0) == 18,
+    app_id, name, code = ('local.wetype.gridfont.nativetrial', '60201-native-trial', 1) if trial else (
+        'local.wetype.gridfont', '3.0.3-60201', 18)
+    require(m.tag == 'manifest' and m.get('package') == app_id, 'Wrong application ID')
+    require(m.get(a + 'versionName') == name and int(m.attrib[a + 'versionCode'], 0) == code,
             'Wrong signed version')
     apps = m.findall('application')
     require(len(apps) == 1 and all(apps[0].get(a + k, 'false') == 'false' for k in ('debuggable', 'testOnly')),
@@ -98,7 +100,7 @@ def compiled_test_families():
             for base in roots for p in base.rglob('*.class')}
 
 
-def check_code(apk):
+def check_code(apk, trial=False):
     tests = compiled_test_families()
     defined, types = set(), set()
     with ZipFile(apk) as archive:
@@ -121,7 +123,8 @@ def check_code(apk):
             types.update(type_ids)
 
     require(ENTRY in defined, 'Xposed entry is listed but not defined by the release DEX')
-    require(NAMESPACE + b'SlotBoard;' in defined, 'Native-slot implementation not defined in release DEX')
+    mandatory = (b'NativeNumberInflation;', b'NativeNumberLease;', b'NativeNumberClip;', b'NativeSplitEditor;') if trial else (b'SlotBoard;',)
+    require(all(NAMESPACE + d in defined for d in mandatory), 'Expected module implementation missing in signed DEX')
     # type_ids includes owners, field/method types, bytecode type operands and arrays' element types.
     # family() also rejects nested, anonymous and D8 synthetic classes, even reference-only entries.
     forbidden = {NAMESPACE + b'SplitBoard;', NAMESPACE + b'InnerScreen;'}
@@ -139,10 +142,11 @@ def check_code(apk):
 
 
 if __name__ == '__main__':
-    require(len(sys.argv) == 2, 'Usage: verify_apk.py <signed-release.apk>')
+    require(len(sys.argv) == 2 or (len(sys.argv) == 3 and sys.argv[2] == '--native-trial'),
+            'Usage: verify_apk.py <signed.apk> [--native-trial]')
     apk = Path(sys.argv[1]).resolve(strict=True)
-    check_manifest(apk)
-    check_code(apk)
+    check_manifest(apk, trial=len(sys.argv) == 3)
+    check_code(apk, trial=len(sys.argv) == 3)
     with apk.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     evidence = f'Verified signed APK `{apk.name}` ({apk.stat().st_size} bytes), SHA-256 `{digest}`.'
