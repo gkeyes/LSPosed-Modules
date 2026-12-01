@@ -142,12 +142,14 @@ jobs:
               print("No failing JUnit XML; Green failed before or after the test phase.")
           PY
       - name: Sign and verify the only 3.0.3 release APK
+        if: github.ref == 'refs/heads/wetype-60201-only'
         env:
           KEYSTORE: ${{ secrets.WETYPE_RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.WETYPE_RELEASE_STORE_PASSWORD }}
           EXPECTED: ${{ vars.WETYPE_RELEASE_CERT_SHA256 }}
         run: bash ci/sign-release.sh
       - name: Upload the signed 3.0.3 APK and SHA-256 evidence
+        if: github.ref == 'refs/heads/wetype-60201-only'
         uses: actions/upload-artifact@v4
         with:
           name: wetype-60201-release-3.0.3
