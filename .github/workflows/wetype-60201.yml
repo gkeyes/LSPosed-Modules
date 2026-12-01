@@ -88,7 +88,7 @@ jobs:
                       forRepository {
                           maven {
                               name = 'wetypePinnedRobolectricRuntime'
-                              url = settings.file(System.getenv('WETYPE_ROBOLECTRIC_REPO')).toURI()
+                              url = new File(System.getenv('WETYPE_ROBOLECTRIC_REPO')).toURI()
                               metadataSources { mavenPom() }
                           }
                       }
