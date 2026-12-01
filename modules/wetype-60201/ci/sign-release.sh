@@ -12,9 +12,9 @@ pinned=$(< SIGNING-CERT-SHA256.txt)
 shopt -s nullglob dotglob
 inputs=(build/outputs/apk/release/*-unsigned.apk)
 [[ ${#inputs[@]} == 1 && -f "${inputs[0]}" ]]
-release="${RUNNER_TEMP:?}/wetype-60201-release"
+release="${RUNNER_TEMP:?}/wetype-60201-release-3.0.3"
 mkdir -m 700 -- "$release"  # Refuse an existing/stale artifact directory.
-name=wetype-gridfont-3.0.2-60201.apk
+name=wetype-gridfont-3.0.3-60201.apk
 apk="$release/$name"
 private=$(mktemp -d -- "$RUNNER_TEMP/wetype-60201-sign.XXXXXXXX")
 [[ "$private" == "$RUNNER_TEMP"/wetype-60201-sign.* ]]

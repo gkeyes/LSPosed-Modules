@@ -55,3 +55,7 @@ local.wetype.gridfont.v60201.Ime60201Test#movingNativePanelToLeftRebuildsOneBank
 local.wetype.gridfont.v60201.Ime60201Test#aHostHiddenSideStaysNativeUntilVisibleAgain restore,wide,candidates
 local.wetype.gridfont.v60201.Ime60201Test#firstDownAfterHostWithdrawsPanelPassesThroughEvenInsideOldBank restore,gestures,touch-right
 local.wetype.gridfont.v60201.Ime60201Test#withdrawingPanelMidGestureDoesNotSendOrReplayIt restore,gestures
+local.wetype.gridfont.v60201.Ime60201Test#portraitImeEntryKeepsNumericTypefaceAfterRebuildAndSwap entry,portrait,font
+local.wetype.gridfont.v60201.SlotBoardTest#rightPanelRowsReachOuterPanelEdge wide,outer-edge,touch-right
+local.wetype.gridfont.v60201.SlotBoardTest#leftPanelRowsReachOuterPanelEdge wide,outer-edge,touch-left
+local.wetype.gridfont.v60201.SlotBoardTest#minimumWidthHasNoOutwardSlack wide,narrow,outer-edge

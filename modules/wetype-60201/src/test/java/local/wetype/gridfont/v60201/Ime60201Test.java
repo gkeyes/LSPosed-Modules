@@ -10,6 +10,7 @@ import android.content.pm.PackageInfo;
 import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
@@ -116,6 +117,22 @@ public class Ime60201Test {
         assertTrue(hooks.registered(layoutMethod()));
         assertEquals(View.INVISIBLE, panel.getVisibility());
         assertKeys(sc);
+    }
+
+    @Test @Config(qualifiers = "w720dp-h960dp-port-mdpi")
+    public void portraitImeEntryKeepsNumericTypefaceAfterRebuildAndSwap() throws Throwable {
+        loadCurrent(); Scene sc = ordinary(); wideHeader(sc); View panel = nativePanel(sc, 232);
+        open(sc); assertKeys(sc); assertRegularNumericButtons(sc);
+        Button old = key(sc, "1");
+        for (Button b : visibleNumericButtons(sc)) {
+            b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            b.getPaint().setFakeBoldText(true);
+        }
+        frames(); assertRegularNumericButtons(sc);
+        longDot(sc);
+        for (Rect row : host.wideRowSamples.get(sc.keyboard)) row.offset(260, 0);
+        panel.setLayoutParams(frame(232, ROWS_HEIGHT, 0, 0)); frames(); frames();
+        assertKeys(sc); assertNotSame(old, key(sc, "1")); assertRegularNumericButtons(sc);
     }
 
     @Test public void wrongPackageDoesNotMount() throws Throwable {
@@ -712,6 +729,18 @@ public class Ime60201Test {
                 || b.getHeight() <= 0 || !b.getGlobalVisibleRect(visible) || visible.isEmpty()
                 || !LABELS.contains(b.getText().toString()));
         return found;
+    }
+
+    private static void assertRegularNumericButtons(Scene sc) {
+        List<Button> buttons = visibleNumericButtons(sc);
+        assertEquals(12, buttons.size());
+        for (Button b : buttons) {
+            assertFalse("module numeric glyphs use regular typeface", b.getTypeface().isBold());
+            assertEquals(400, b.getTypeface().getWeight());
+            assertEquals(400, b.getPaint().getTypeface().getWeight());
+            assertFalse("module numeric glyphs do not use synthetic bold", b.getPaint().isFakeBoldText());
+            assertTrue(b.getTextSize() > 0f);
+        }
     }
 
     private static void assertKeys(Scene sc) {

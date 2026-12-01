@@ -73,7 +73,7 @@ jobs:
           REGISTRATION_IME_SHA: ${{ steps.registration.outputs.ime_sha }}
           BASELINE_PRODUCTION_SHA: ${{ steps.baseline.outputs.production_sha }}
         run: python3 -B ci/test_gate.py red-outer
-      - name: Green - current required JVM tests and assemble 3.0.2 release
+      - name: Green - current required JVM tests and assemble 3.0.3 release
         env:
           REGISTRATION_SOURCE_SHA: ${{ steps.registration.outputs.source_sha }}
           REGISTRATION_IME_SHA: ${{ steps.registration.outputs.ime_sha }}
@@ -90,7 +90,9 @@ jobs:
           for report in reports:
               root = ET.parse(report).getroot()
               for case in root.iter("testcase"):
-                  bad = case.find("failure") or case.find("error")
+                  bad = case.find("failure")
+                  if bad is None:
+                      bad = case.find("error")
                   if bad is None:
                       continue
                   found = True
@@ -102,18 +104,18 @@ jobs:
           if not found:
               print("No failing JUnit XML; Green failed before or after the test phase.")
           PY
-      - name: Sign and verify the only 3.0.2 release APK
+      - name: Sign and verify the only 3.0.3 release APK
         env:
           KEYSTORE: ${{ secrets.WETYPE_RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.WETYPE_RELEASE_STORE_PASSWORD }}
           EXPECTED: ${{ vars.WETYPE_RELEASE_CERT_SHA256 }}
         run: bash ci/sign-release.sh
-      - name: Upload the signed 3.0.2 APK and SHA-256 evidence
+      - name: Upload the signed 3.0.3 APK and SHA-256 evidence
         uses: actions/upload-artifact@v4
         with:
-          name: wetype-60201-release
+          name: wetype-60201-release-3.0.3
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/wetype-60201-release/wetype-gridfont-3.0.2-60201.apk
-            ${{ runner.temp }}/wetype-60201-release/SHA256SUMS.txt
-            ${{ runner.temp }}/wetype-60201-release/SIGNING-CERT-SHA256.txt
+            ${{ runner.temp }}/wetype-60201-release-3.0.3/wetype-gridfont-3.0.3-60201.apk
+            ${{ runner.temp }}/wetype-60201-release-3.0.3/SHA256SUMS.txt
+            ${{ runner.temp }}/wetype-60201-release-3.0.3/SIGNING-CERT-SHA256.txt

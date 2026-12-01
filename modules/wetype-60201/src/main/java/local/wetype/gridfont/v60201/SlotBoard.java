@@ -32,6 +32,9 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
     private static final String S1 = "com.tencent.wetype.plugin.hld.keyboard.selfdraw.S1ChineseT9Keyboard";
     private static final String PANEL = "com.tencent.wetype.plugin.hld.alternativet9.ImeAlternativeWordsPanel";
     private static final String[] LABELS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"};
+    private static final Typeface REGULAR = Build.VERSION.SDK_INT >= 28
+            ? Typeface.create("sans-serif", 400, false)
+            : Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL);
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
     private final ViewGroup keyboard;
@@ -243,7 +246,8 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
         pad.getLocationInWindow(xy);
         if (xy[0] != sxy[0] + plan.x || xy[1] != sxy[1] + plan.y) return false;
         for (int i = 0; i < buttons.length; i++) {
-            Button v = buttons[i]; Rect r = plan.cells[i];
+            Button v = buttons[i];
+            Rect r = plan.cells[i];
             if (v == null || pad.getChildAt(i) != v || !measured(v) || v.getVisibility() != View.VISIBLE
                     || !(v.getAlpha() > 0f) || !v.isEnabled() || !v.isClickable() || !v.getMatrix().isIdentity()
                     || !translationOnly(v) || (i == 9 && !v.isLongClickable())
@@ -256,6 +260,39 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
     private static int exact(int n) { return View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY); }
 
     /** Only our view is positioned. The next real FrameLayout pass may use padding/foreground insets/RTL. */
+    private static final class NumericButton extends Button {
+        NumericButton(Context context) { super(context); }
+
+        boolean enforceRegular() {
+            boolean changed = false;
+            if (!REGULAR.equals(getTypeface())) {
+                setTypeface(REGULAR, Typeface.NORMAL);
+                changed = true;
+            }
+            if (getPaint().isFakeBoldText()) {
+                getPaint().setFakeBoldText(false);
+                changed = true;
+            }
+            return changed;
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            enforceRegular();
+        }
+
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            enforceRegular();
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            if (enforceRegular()) super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+
+        @Override protected void onConfigurationChanged(Configuration newConfig) {
+            super.onConfigurationChanged(newConfig);
+            enforceRegular();
+        }
+    }
+
     private final class Pad extends FrameLayout {
         final int x, y;
         Pad(Context context, int x, int y) {
@@ -281,7 +318,7 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
                 == Configuration.UI_MODE_NIGHT_YES;
         for (int i = 0; i < buttons.length; i++) {
             final String label = LABELS[i]; Rect r = plan.cells[i];
-            Button b = buttons[i] = new Button(slot.getContext());
+            NumericButton b = (NumericButton) (buttons[i] = new NumericButton(slot.getContext()));
             b.setAllCaps(false); b.setGravity(Gravity.CENTER); b.setSingleLine(true); b.setIncludeFontPadding(false);
             b.setMinWidth(0); b.setMinHeight(0); b.setMinimumWidth(0); b.setMinimumHeight(0);
             b.setPadding(0, 0, 0, 0); b.setStateListAnimator(null); b.setBackgroundTintList(null); b.setFocusable(false);
@@ -289,6 +326,7 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
             b.setTextColor(night ? 0xfff2f2f3 : 0xff202124);
             b.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(Math.min(.68f * r.width(), .58f * r.height()),
                     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22f, dm)));
+            b.enforceRegular();
             GradientDrawable face = new GradientDrawable();
             face.setColor(night ? 0xff414247 : 0xfffafafa); face.setCornerRadius(4f * dm.density);
             face.setStroke(Math.max(1, Math.round(dm.density)), night ? 0xff505156 : 0xffdadce0);
@@ -398,7 +436,8 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
             long mainLeft = Math.min(Math.min(rows[1].left, rows[2].left), (long) rows[0].left - gap - rows[0].width());
             long mainRight = Math.max((long) rows[0].right + gap + rows[0].width(), Math.max(
                     rows[1].left + 3L * rows[1].width() + 2L * gap, rows[2].left + 3L * rows[2].width() + 2L * gap));
-            if (!(pk.right <= mainLeft || pk.left >= mainRight)) return null;
+            boolean panelOnRight = pk.left >= mainRight;
+            if (!(pk.right <= mainLeft || panelOnRight)) return null;
             float density = k.getResources().getDisplayMetrics().density;
             if (!Float.isFinite(density) || density <= 0f) return null;
             int min = Math.max(1, (int) Math.ceil(32f * density)); // keep a usable touch floor; only a too-narrow panel shrinks columns
@@ -413,7 +452,10 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
                         : Math.max(min, Math.min(natural, (pk.width() - 2 * gapLimit) / 3));
                 if (width < min || 3L * width > pk.width() || rows[i].height() < min) return null;
                 int rowGutter = Math.min(gapLimit, (pk.width() - 3 * width) / 2);
-                int start = (pk.width() - 3 * width - 2 * rowGutter) / 2;
+                int slack = pk.width() - 3 * width - 2 * rowGutter;
+                // Keep the whole custom bank inside the native panel, but use spare room
+                // toward the screen-facing edge: left panel => left edge, right panel => right edge.
+                int start = panelOnRight ? slack : 0;
                 for (int j = 0; j < 3; j++) {
                     int left = start + j * (width + rowGutter);
                     cells[3 * i + j] = new Rect(left, rows[i].top - rows[0].top, left + width, rows[i].bottom - rows[0].top);

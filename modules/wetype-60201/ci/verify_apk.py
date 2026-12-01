@@ -36,7 +36,7 @@ def check_manifest(apk):
     m = ET.fromstring(decoded)
     a = '{http://schemas.android.com/apk/res/android}'
     require(m.tag == 'manifest' and m.get('package') == 'local.wetype.gridfont', 'Wrong application ID')
-    require(m.get(a + 'versionName') == '3.0.2-60201' and int(m.attrib[a + 'versionCode'], 0) == 17,
+    require(m.get(a + 'versionName') == '3.0.3-60201' and int(m.attrib[a + 'versionCode'], 0) == 18,
             'Wrong signed version')
     apps = m.findall('application')
     require(len(apps) == 1 and all(apps[0].get(a + k, 'false') == 'false' for k in ('debuggable', 'testOnly')),

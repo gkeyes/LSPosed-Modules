@@ -5,6 +5,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
@@ -125,6 +126,45 @@ public class SlotBoardTest {
         assertEquals(old, bounds(s.k)); assertSame(s.root, s.k.getParent()); assertEquals(1f, s.k.getScaleX(), 0f);
         assertEquals(2f, s.slot.getTranslationX(), 0f); assertEquals(1f, s.p.getTranslationX(), 0f);
         board.remove(); assertEquals(View.VISIBLE, s.p.getVisibility()); assertEquals(0, s.panelHits);
+    }
+
+    @Test public void rightPanelRowsReachOuterPanelEdge() {
+        Scene s = new Scene(false, true, 7); SlotBoard board = s.show(null);
+        assertNotNull(board); layout(); assertTrue(board.live());
+        assertRowsAtOuterEdge(s);
+        click(bounds(key(s, 0)).centerX(), bounds(key(s, 0)).centerY());
+        click(bounds(key(s, 2)).centerX(), bounds(key(s, 2)).centerY());
+        assertEquals(Arrays.asList("1", "3"), s.route.taps);
+    }
+
+    @Test public void leftPanelRowsReachOuterPanelEdge() {
+        Scene s = new Scene(true, false, 7); SlotBoard board = s.show(null);
+        assertNotNull(board); layout(); assertTrue(board.live());
+        assertRowsAtOuterEdge(s);
+        click(bounds(key(s, 0)).centerX(), bounds(key(s, 0)).centerY());
+        click(bounds(key(s, 2)).centerX(), bounds(key(s, 2)).centerY());
+        assertEquals(Arrays.asList("1", "3"), s.route.taps);
+    }
+
+    @Test public void minimumWidthHasNoOutwardSlack() {
+        Scene s = new Scene(false, true, 7);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) s.p.getLayoutParams();
+        lp.width = 3 * 32; s.p.setLayoutParams(lp); layout();
+        SlotBoard board = s.show(null); assertNotNull(board); layout(); assertTrue(board.live());
+        assertRowsAtOuterEdge(s);
+        for (int i = 0; i < 12; i++) assertEquals(32, key(s, i).getWidth());
+    }
+
+    @Test @Config(qualifiers = "w720dp-h960dp-port-mdpi")
+    public void portraitButtonsStayRegularAfterRelayout() {
+        Scene s = new Scene(false, true, 7); SlotBoard board = s.show(null);
+        assertNotNull(board); layout(); assertTrue(board.live()); assertRegularButtons(s);
+        for (int i = 0; i < 12; i++) {
+            Button b = key(s, i);
+            b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            b.getPaint().setFakeBoldText(true);
+        }
+        layout(); assertRegularButtons(s);
     }
 
     @Test public void dotTapAndHoldDispatchOnceAndOnlyThroughTheirOwnRoutes() {
@@ -321,6 +361,26 @@ public class SlotBoardTest {
             assertEquals(Integer.valueOf(r.right - 2), s.originalXs.get(2 * i + 1));
         }
         assertEquals(6, s.originalXs.size()); assertEquals(12, s.route.taps.size());
+    }
+
+    private static void assertRowsAtOuterEdge(Scene s) {
+        Rect panel = bounds(s.p), keyboard = bounds(s.k);
+        boolean right = panel.centerX() > keyboard.centerX();
+        for (int row = 0; row < 4; row++) {
+            Rect first = bounds(key(s, 3 * row)), last = bounds(key(s, 3 * row + 2));
+            if (right) assertEquals("right rows use the panel's outer edge", panel.right, last.right);
+            else assertEquals("left rows use the panel's outer edge", panel.left, first.left);
+        }
+    }
+
+    private static void assertRegularButtons(Scene s) {
+        for (int i = 0; i < 12; i++) {
+            Button b = key(s, i);
+            assertFalse("numeric glyphs use regular typeface", b.getTypeface().isBold());
+            assertEquals(400, b.getTypeface().getWeight());
+            assertEquals(400, b.getPaint().getTypeface().getWeight());
+            assertFalse("numeric glyphs do not use synthetic bold", b.getPaint().isFakeBoldText());
+        }
     }
 
     private static Button key(Scene s, int index) { return (Button) ((ViewGroup) s.slot.getChildAt(1)).getChildAt(index); }
