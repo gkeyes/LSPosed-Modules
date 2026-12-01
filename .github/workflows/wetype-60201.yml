@@ -79,6 +79,29 @@ jobs:
           REGISTRATION_IME_SHA: ${{ steps.registration.outputs.ime_sha }}
           OUTER_IME_SHA: ${{ steps.outer.outputs.ime_sha }}
         run: python3 -B ci/test_gate.py green
+      - name: Diagnose Green JVM or assemble failure
+        if: failure()
+        run: |
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          reports = sorted(Path("build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          found = False
+          for report in reports:
+              root = ET.parse(report).getroot()
+              for case in root.iter("testcase"):
+                  bad = case.find("failure") or case.find("error")
+                  if bad is None:
+                      continue
+                  found = True
+                  detail = " ".join((bad.text or "").split())[:1200]
+                  message = bad.get("message") or detail or "JUnit failure"
+                  print(f"::error file={report},title=JUnit failure::{case.get('classname')}#{case.get('name')}: {message}")
+                  if detail:
+                      print(detail)
+          if not found:
+              print("No failing JUnit XML; Green failed before or after the test phase.")
+          PY
       - name: Sign and verify the only 3.0.2 release APK
         env:
           KEYSTORE: ${{ secrets.WETYPE_RELEASE_KEYSTORE_BASE64 }}
