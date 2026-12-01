@@ -101,6 +101,12 @@ jobs:
               useCentralMirror(settings.pluginManagement.repositories)
               useCentralMirror(settings.dependencyResolutionManagement.repositories)
           }
+          // Robolectric resolves android-all at test runtime, independently of Gradle repositories.
+          gradle.beforeProject { project ->
+              project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                  systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2/'
+              }
+          }
           gradle.settingsEvaluated { settings ->
               settings.dependencyResolutionManagement.repositories {
                   exclusiveContent {
