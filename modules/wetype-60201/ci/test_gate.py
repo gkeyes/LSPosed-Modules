@@ -145,6 +145,7 @@ def exact_red(twin, selector, assertion):
     pristine(twin)
     command = ['gradle', *FLAGS, 'testDebugUnitTest', '--tests', selector.replace('#', '.')]
     failed_tasks = []
+    diagnostics = []
     with subprocess.Popen(command, cwd=twin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           encoding='utf-8', errors='replace') as gradle:
         for line in gradle.stdout:
@@ -152,9 +153,12 @@ def exact_red(twin, selector, assertion):
             match = re.fullmatch(r'> Task (:\S+) FAILED', line.strip())
             if match:
                 failed_tasks.append(match[1])
+            if 'error:' in line.lower() or 'cannot find symbol' in line.lower() or 'does not override' in line.lower():
+                diagnostics.append(line.strip())
         rc = gradle.wait()
-    require(rc == 1 and failed_tasks == [':testDebugUnitTest'],
-            f'Expected only the unit-test task to fail: exit {rc}, failed tasks {failed_tasks}')
+    if not (rc == 1 and failed_tasks == [':testDebugUnitTest']):
+        detail = '; compiler: ' + ' | '.join(diagnostics[-8:]) if diagnostics else ''
+        require(False, f'Expected only the unit-test task to fail: exit {rc}, failed tasks {failed_tasks}{detail}')
     files, cases = reports(twin)
     require(len(files) == 1 and files[0].name == f'TEST-{CLASS}.xml' and set(cases) == {selector},
             f'Expected exactly {selector}, got {sorted(cases)}')
