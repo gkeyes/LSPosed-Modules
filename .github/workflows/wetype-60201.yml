@@ -176,11 +176,11 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wetype-native-digit-prototype' && inputs.native_trial
         uses: actions/upload-artifact@v4
         with:
-          name: wetype-60201-native-trial
+          name: wetype-60201-native-trial-2
           retention-days: 3
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/wetype-60201-native-trial/wetype-gridfont-native-trial-60201.apk
+            ${{ runner.temp }}/wetype-60201-native-trial/wetype-gridfont-native-trial-2-60201.apk
             ${{ runner.temp }}/wetype-60201-native-trial/SHA256SUMS.txt
             ${{ runner.temp }}/wetype-60201-native-trial/SIGNING-CERT-SHA256.txt
       - name: Sign and verify the only 3.0.3 release APK

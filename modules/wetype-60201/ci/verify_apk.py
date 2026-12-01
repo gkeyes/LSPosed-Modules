@@ -35,7 +35,7 @@ def check_manifest(apk, trial=False):
     decoded = subprocess.check_output([analyzer, 'manifest', 'print', apk])
     m = ET.fromstring(decoded)
     a = '{http://schemas.android.com/apk/res/android}'
-    app_id, name, code = ('local.wetype.gridfont.nativetrial', '60201-native-trial', 1) if trial else (
+    app_id, name, code = ('local.wetype.gridfont.nativetrial2', '60201-native-trial.2', 2) if trial else (
         'local.wetype.gridfont', '3.0.3-60201', 18)
     require(m.tag == 'manifest' and m.get('package') == app_id, 'Wrong application ID')
     require(m.get(a + 'versionName') == name and int(m.attrib[a + 'versionCode'], 0) == code,
