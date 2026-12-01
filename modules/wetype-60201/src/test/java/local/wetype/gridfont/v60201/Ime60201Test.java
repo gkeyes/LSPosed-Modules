@@ -193,15 +193,17 @@ public class Ime60201Test {
         Scene narrow = new Scene(168, false, false); attach(narrow, 0);
         open(narrow); untouched(narrow); hitOriginal(narrow, 0, 0);
 
-        // A real side panel that is just shy of three measured keycaps also stays native.
+        // A panel below three 32dp columns stays native; a panel below the old natural-width gate adapts.
         Scene sc = new Scene(WIDTH, false, false); attach(sc, HEADER + ROWS_HEIGHT + 8);
         wideHeader(sc);
         int needed = host.rows(sc.keyboard)[0].width() * 3;
-        View panel = nativePanel(sc, needed - 1);
+        View panel = nativePanel(sc, 3 * 32 - 1);
         open(sc); untouched(sc); hitOriginal(sc, 0, 0);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+        lp.width = needed - 1; lp.leftMargin = sc.width - lp.width; panel.setLayoutParams(lp);
+        frames(); assertKeys(sc); sendKey(sc, "1", .5f);
         lp.width = 232; lp.leftMargin = sc.width - lp.width; panel.setLayoutParams(lp);
-        frames(); assertKeys(sc); // changing ONLY the panel extent made this same root eligible
+        frames(); assertKeys(sc); sendKey(sc, "2", .5f);
     }
 
     @Test public void multipleKeyboardsDoNotMount() throws Throwable {
