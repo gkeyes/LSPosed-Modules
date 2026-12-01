@@ -17,9 +17,13 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, qualifiers = "w960dp-h720dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
 public class NativeNumberHostRegionTest {
     @Test public void reservesTheLivePanelAndTopAndRejectsAmbiguousOrTransformedSlots() {
         try (var activity = Robolectric.buildActivity(Activity.class).setup()) {
@@ -36,6 +40,9 @@ public class NativeNumberHostRegionTest {
             layoutAt(root, keyboard, 600, 280, 0, 40);
             layoutAt(keyboard, slot, 600, 280, 0, 0);
             layoutAt(slot, side, 195, 225, 392, 12);
+            activity.windowFocusChanged(true);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                    .idleFor(48, java.util.concurrent.TimeUnit.MILLISECONDS);
             View decor = context.getWindow().getDecorView();
             decor.measure(exact(800), exact(640));
             decor.layout(0, 0, 800, 640);

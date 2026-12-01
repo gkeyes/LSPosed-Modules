@@ -17,9 +17,13 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
 
 /** Synthetic native l/q/t lifecycle; no host APK, preference implementation, or IME installation. */
 @RunWith(RobolectricTestRunner.class) @Config(sdk=34, qualifiers="w960dp-h720dp-land-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
 public class NativeSplitEditorTest {
     private static final int DOWN=MotionEvent.ACTION_DOWN, MOVE=MotionEvent.ACTION_MOVE,
             UP=MotionEvent.ACTION_UP, CANCEL=MotionEvent.ACTION_CANCEL;
@@ -152,6 +156,9 @@ public class NativeSplitEditorTest {
             Editor e=new Editor(activity); Keyboard keyboard=new S1(activity);
             scene.addView(keyboard,new FrameLayout.LayoutParams(1,1));scene.addView(e,new FrameLayout.LayoutParams(600,200));
             Mgr.k=e;Mgr.l=true;Mgr.d=keyboard;Model.a.selected=keyboard;Model.a.mode=0;
+            ctrl.windowFocusChanged(true);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                    .idleFor(48, java.util.concurrent.TimeUnit.MILLISECONDS);
             View decor=activity.getWindow().getDecorView();decor.measure(exact(960),exact(720));decor.layout(0,0,960,720);
             var m=new NativeSplitEditor.Mirror(Editor.class,Binding.class,Mgr.class,Base.class,Listener.class,
                     Model.class,Keyboard.class,S1.class,Id.class);
