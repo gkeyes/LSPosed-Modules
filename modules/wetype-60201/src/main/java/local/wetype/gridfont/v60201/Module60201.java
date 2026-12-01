@@ -23,8 +23,13 @@ public final class Module60201 extends XposedModule {
     private final HostFactory bindings;
     private String process;
     private volatile boolean installed;
-    public Module60201() { this(Build60201::archive, HostKeys::new); }
-    Module60201(ArchiveCheck archive, HostFactory bindings) {this.archive=archive;this.bindings=bindings;}
+    private final boolean nativeOnly;
+    public Module60201() { this(Build60201::archive, HostKeys::new, true); }
+    // Retains the historical fixture baseline on this isolated prototype branch only.
+    Module60201(ArchiveCheck archive, HostFactory bindings) { this(archive, bindings, false); }
+    Module60201(ArchiveCheck archive, HostFactory bindings, boolean nativeOnly) {
+        this.archive = archive; this.bindings = bindings; this.nativeOnly = nativeOnly;
+    }
 
     @Override public void onModuleLoaded(ModuleLoadedParam p) {process=p.getProcessName();}
     @Override public void onPackageReady(PackageReadyParam p) {
@@ -37,10 +42,14 @@ public final class Module60201 extends XposedModule {
             Class<?> base=Class.forName(H+"keyboard.s",false,loader);
             HostApi host=bindings.create(loader);
             if (!View.class.isAssignableFrom(base) || !base.isAssignableFrom(host.keyboardClass())) return;
-            Scene60201 scene=new Scene60201(host,base);
+            Scene60201 scene = new Scene60201(host, base, nativeOnly);
             boolean fromService=registerService(loader,scene), fromLayout=registerLayout(loader,scene,host);
             if (!fromService && !fromLayout) {Log.i("WeType60201","REGISTRATION_UNAVAILABLE");return;}
             scene.wide=Wide60201.connect(this,loader,scene); // if the native presentation cannot be preserved, leave the template alone
+            if (nativeOnly) {
+                if (scene.wide != null) scene.nativeProbe = NativeNumberProbe.connect(this, loader);
+                NativeSplitEditor.connect(this, loader);
+            }
             installed=true; scene.note(Scene60201.State.REGISTERED);
         } catch(ReflectiveOperationException | RuntimeException | LinkageError e){
             Log.i("WeType60201","REGISTRATION_UNAVAILABLE");

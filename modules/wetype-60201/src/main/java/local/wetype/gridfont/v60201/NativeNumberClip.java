@@ -10,6 +10,7 @@ import android.widget.FrameLayout;
 final class NativeNumberClip extends FrameLayout {
     private final View child;
     private final int width, height, childWidth, childHeight, childX, childY;
+    private boolean shownForLease = true;
 
     NativeNumberClip(NativeNumberProbe.Prepared prepared) {
         super(prepared.nativeView().getContext());
@@ -38,7 +39,14 @@ final class NativeNumberClip extends FrameLayout {
         child.layout(childX, childY, Math.addExact(childX, childWidth), Math.addExact(childY, childHeight));
     }
 
+    void setShownForLease(boolean shown) {
+        if (shownForLease == shown) return;
+        shownForLease = shown;
+        invalidate();
+    }
+
     @Override protected void dispatchDraw(Canvas canvas) {
+        if (!shownForLease) return;
         int saved = canvas.save();
         try {
             canvas.clipRect(0, 0, getWidth(), getHeight());

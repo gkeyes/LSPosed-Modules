@@ -23,7 +23,11 @@ final class Scene60201 {
     private Canvas current;
     private int phases;
     Wide60201 wide;
-    Scene60201(HostApi h,Class<?> base){this.host=h;this.base=base;}
+    NativeNumberProbe nativeProbe;
+    private final boolean nativeOnly;
+    Scene60201(HostApi h, Class<?> base, boolean nativeOnly) {
+        this.host = h; this.base = base; this.nativeOnly = nativeOnly;
+    }
     void note(State state){int bit=1<<state.ordinal();if((phases&bit)==0){phases|=bit;Log.i("WeType60201",state.name());}}
     void open(Object service,ViewGroup root){
         if(deadServices.containsKey(service))return;
@@ -59,14 +63,16 @@ final class Scene60201 {
     private void clear(){Canvas old=current;current=null;if(old!=null)old.close();}
     static boolean inside(View v,View root){for(View x=v;x!=null;){if(x==root)return true;ViewParent p=x.getParent();x=p instanceof View pv?pv:null;}return false;}
     // This predicate is used only by UI routing that has no text, candidate list or editor arguments.
-    boolean hasWideBoard(){return current!=null && current.slotBoard!=null;}
-    boolean nativeBindingActive(){Canvas c=current;return c!=null && c.slotBoard!=null
-            && c.ownsNow(c.keyboard) && c.slotBoard.live();}
+    boolean hasWideBoard(){return current != null && current.hasBoard();}
+    boolean nativeBindingActive(){Canvas c = current; return c != null && c.hasBoard()
+            && c.ownsNow(c.keyboard) && c.boardLive();}
     private final class Canvas implements View.OnAttachStateChangeListener,ViewTreeObserver.OnGlobalLayoutListener,ViewTreeObserver.OnPreDrawListener {
         final ViewGroup root;
         ViewTreeObserver tree;
         View keyboard;
         SlotBoard slotBoard;
+        NativeNumberLease nativeLease;
+        NativeNumberHostRegion.Figure lastNativeAttempt;
         final Rect visibleBounds=new Rect();
         SlotBoard.Keys actions;
         long lastFullCheck;
@@ -77,8 +83,44 @@ final class Scene60201 {
             ViewTreeObserver next=root.getViewTreeObserver();if(next==tree || !next.isAlive())return;
             unlisten();tree=next;tree.addOnPreDrawListener(this);tree.addOnGlobalLayoutListener(this);root.invalidate();}
         void unlisten(){if(tree!=null && tree.isAlive()){tree.removeOnPreDrawListener(this);tree.removeOnGlobalLayoutListener(this);}tree=null;}
-        void reset(){SlotBoard old=slotBoard;slotBoard=null;keyboard=null;actions=null;
-            if(old!=null)old.remove();}
+        boolean hasBoard() { return nativeOnly ? nativeLease != null : slotBoard != null; }
+        boolean boardLive() { return nativeOnly ? nativeLease != null && nativeLease.live() : slotBoard != null && slotBoard.live(); }
+        void reset(){
+            SlotBoard old = slotBoard;
+            NativeNumberLease lease = nativeLease;
+            slotBoard = null; nativeLease = null; lastNativeAttempt = null; keyboard = null; actions = null;
+            if (old != null) old.remove();
+            if (lease != null) lease.close();
+        }
+        NativeNumberHostRegion.Figure nativeRegion(View k, FrameLayout slot, View own, boolean hidden) {
+            if (nativeProbe == null || !ownsNow(k)) return null;
+            return NativeNumberHostRegion.capture(root, k, slot, own, hidden,
+                    nativeProbe.protectedStock(k, host.keyboardClass()));
+        }
+        void stageNative(View k, FrameLayout slot) {
+            keyboard = k;
+            if (nativeProbe == null) { note(State.HOST_SKIP); return; }
+            if (nativeLease != null) {
+                if (nativeLease.belongs(slot, NativeNumberHostRegion.original(slot))) {
+                    if (nativeLease.publish()) note(State.MOUNTED);
+                    if (!nativeLease.closed()) return;
+                }
+                nativeLease.close(); nativeLease = null;
+                return; // A closed clip is removed asynchronously; don't recapture a transient tree.
+            }
+            var figure = nativeRegion(k, slot, null, false);
+            if (figure == null || figure.equals(lastNativeAttempt)) return;
+            lastNativeAttempt = figure;
+            float density = k.getResources().getDisplayMetrics().density;
+            if (!Float.isFinite(density) || density <= 0f) return;
+            int minHit = (int) Math.ceil(32f * density);
+            var prepared = nativeProbe.measure(slot, figure.stockWidth(), figure.stockHeight(),
+                    figure.side(), figure.protectedRegions(), minHit);
+            if (prepared == null) { note(State.GEOMETRY); return; }
+            nativeLease = NativeNumberLease.stage(slot, prepared,
+                    (own, hidden) -> nativeRegion(k, slot, own, hidden),
+                    (clip, live) -> nativeProbe.stillFits(prepared, clip, live.side(), live.protectedRegions(), minHit));
+        }
         void close(){retired=true;root.removeOnAttachStateChangeListener(this);unlisten();reset();}
         @Override public void onViewAttachedToWindow(View v){arm();}
         @Override public void onViewDetachedFromWindow(View v){unlisten();reset();dirty=true;}
@@ -120,6 +162,10 @@ final class Scene60201 {
                 if(slot==null){reset();note(State.WAIT_WIDE);return true;}
                 if(host.floating()){reset();note(State.FLOATING);return true;}
                 if(wide==null || !wide.owns(k,root)){reset();note(State.WAIT_WIDE);return true;}
+                if (nativeOnly) {
+                    stageNative(k, slot);
+                    return true; // never fall back to synthetic keys on a real production entry
+                }
                 // Only the expensive row lookup may be throttled, never the template or current owner.
                 if(!dirty && slotBoard!=null && slotBoard.forTemplate(k,slot) && now-lastFullCheck<160)return true;
                 dirty=false;lastFullCheck=now;keyboard=k;note(State.FOUND_T9);

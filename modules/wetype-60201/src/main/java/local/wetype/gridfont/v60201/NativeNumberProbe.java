@@ -20,6 +20,30 @@ final class NativeNumberProbe {
         this.keys = keys;
     }
 
+    static NativeNumberProbe connect(Module60201 module, ClassLoader loader) {
+        try {
+            String prefix = Module60201.H + "keyboard.selfdraw.";
+            NativeNumberLiveKeys keys = new NativeNumberLiveKeys(
+                    Class.forName(prefix + "S4NumberKeyboard", false, loader),
+                    Class.forName(prefix + "o", false, loader), Class.forName(prefix + "j", false, loader));
+            NativeNumberInflation factory = NativeNumberInflation.connect(module, loader);
+            return factory == null ? null : new NativeNumberProbe(factory, keys);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    List<Rect> protectedStock(View stock, Class<?> exactStockType) {
+        if (stock == null || !stock.isAttachedToWindow()) return null;
+        try {
+            int[] location = new int[2];
+            stock.getLocationInWindow(location);
+            return keys.protectedKeys(stock, exactStockType, location[0], location[1]);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
     /**
      * Use stock keyboard dimensions for native measurement. Only the resulting compact region
      * can be placed into the side. Applies no scale to a key, to the canvas, or to its font.
