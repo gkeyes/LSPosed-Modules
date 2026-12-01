@@ -60,6 +60,43 @@ jobs:
           gradle-version: '9.6.0'
           cache-disabled: true
           dependency-graph: disabled
+      - name: Stage checksum-pinned Robolectric runtime from the Maven Central mirror
+        run: |
+          set -euo pipefail
+          # Maven Central has repeatedly returned HTTP 429 for this 159 MB test JAR.
+          # Use the same published bytes via Google's mirror for this coordinate only.
+          repo=$(mktemp -d "${RUNNER_TEMP:?}/wetype-maven.XXXXXXXX")
+          coordinate=org/robolectric/nativeruntime-dist-compat/1.0.18
+          artifact=nativeruntime-dist-compat-1.0.18
+          mkdir -p "$repo/$coordinate" "${GRADLE_USER_HOME:?}/init.d"
+          cd "$repo/$coordinate"
+          for ext in pom jar; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 3 --connect-timeout 15 --max-time 240 --output "$artifact.$ext" \
+              "https://maven-central.storage-download.googleapis.com/maven2/$coordinate/$artifact.$ext"
+          done
+          sha256sum --check --strict <<'SHA256'
+          fca7dfc0e6a41dde9a3e835218c98628c0a8d4909679eda790ac684354fdfd70  nativeruntime-dist-compat-1.0.18.pom
+          a6c34d92c990754e5aee076032a36f8e38fcacb5eb878ebe0a324509f3864eef  nativeruntime-dist-compat-1.0.18.jar
+          SHA256
+          printf 'WETYPE_ROBOLECTRIC_REPO=%s\n' "$repo" >> "${GITHUB_ENV:?}"
+          # Keep the pinned historical checkout and the test twins' inputs unchanged.
+          cat > "$GRADLE_USER_HOME/init.d/wetype-robolectric.gradle" <<'GRADLE'
+          gradle.settingsEvaluated { settings ->
+              settings.dependencyResolutionManagement.repositories {
+                  exclusiveContent {
+                      forRepository {
+                          maven {
+                              name = 'wetypePinnedRobolectricRuntime'
+                              url = settings.file(System.getenv('WETYPE_ROBOLECTRIC_REPO')).toURI()
+                              metadataSources { mavenPom() }
+                          }
+                      }
+                      filter { includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.18') }
+                  }
+              }
+          }
+          GRADLE
       - name: Red 1 - wide template, registration off (12 expected, 0 actual)
         id: registration
         run: python3 -B ci/test_gate.py red-registration
