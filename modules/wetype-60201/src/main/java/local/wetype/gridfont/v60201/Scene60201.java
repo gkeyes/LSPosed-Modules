@@ -1,7 +1,6 @@
 package local.wetype.gridfont.v60201;
 
 import android.graphics.Rect;
-import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -10,27 +9,29 @@ import android.widget.FrameLayout;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 
 /** One IME tree generation. No global view hook, input connection or per-key telemetry. */
 final class Scene60201 {
     enum State { REGISTERED, SERVICE_SKIP, LAYOUT_SKIP, INPUT_ROOT, DRAWING_ROOT, FOUND_T9,
         NO_TARGET, MULTIPLE, FLOATING, GEOMETRY, WAIT_WIDE, MOUNTED, FINISHED, HOST_SKIP,
         NATIVE_BINDING_UNAVAILABLE, NATIVE_ADJUST_READY, NATIVE_REGION_WAIT, NATIVE_PROBE_REJECTED,
-        NATIVE_STAGE_REJECTED, NATIVE_STAGED, NATIVE_POST_LAYOUT_REJECTED }
+        NATIVE_STAGE_REJECTED, NATIVE_STAGED, NATIVE_POST_LAYOUT_REJECTED,
+        MODULE_LOADED, PACKAGE_READY, ARCHIVE_REJECTED, REGISTRATION_UNAVAILABLE, WIDE_BINDING_UNAVAILABLE }
     private final HostApi host;
     private final Class<?> base;
     private final WeakHashMap<Object,Boolean> deadServices=new WeakHashMap<>();
     private WeakReference<Object> owner=new WeakReference<>(null);
     private boolean serviceKnown;
     private Canvas current;
-    private int phases;
     Wide60201 wide;
     NativeNumberAccess nativeProbe;
     private final boolean nativeOnly;
-    Scene60201(HostApi h, Class<?> base, boolean nativeOnly) {
-        this.host = h; this.base = base; this.nativeOnly = nativeOnly;
+    private final Consumer<State> trace;
+    Scene60201(HostApi h, Class<?> base, boolean nativeOnly, Consumer<State> trace) {
+        this.host = h; this.base = base; this.nativeOnly = nativeOnly; this.trace = trace;
     }
-    void note(State state){int bit=1<<state.ordinal();if((phases&bit)==0){phases|=bit;Log.i("WeType60201",state.name());}}
+    void note(State state) { trace.accept(state); }
     void open(Object service,ViewGroup root){
         if(deadServices.containsKey(service))return;
         if(root==null){if(owner.get()==service)clear();return;}

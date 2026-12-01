@@ -127,6 +127,9 @@ public class NativeImeEntryTest {
         assertEquals(List.of(ARCHIVE), checkedArchives);
         assertEquals(List.of(loader), hostRequests);
         assertEquals(List.of(loader), nativeRequests);
+        assertEquals(List.of("MODULE_LOADED", "PACKAGE_READY"), hooks.phases.subList(0, 2));
+        assertTrue(hooks.phases.contains("REGISTERED"));
+        assertFalse(hooks.phases.contains("MOUNTED"));
         traversal(); // Module is installed, but no host entry event has fired.
         assertTrue(access.attempts.isEmpty());
         assertStockOnly();
@@ -153,6 +156,9 @@ public class NativeImeEntryTest {
         assertSame(access.prepared.nativeView(), clip.getChildAt(0));
         assertEquals(1, clip.getChildCount());
         assertTrue("validate both sides of the visibility handoff", access.validationVisibility.size() >= 2);
+        assertEquals(1, java.util.Collections.frequency(hooks.phases, "NATIVE_PROBE_REJECTED"));
+        assertEquals(1, java.util.Collections.frequency(hooks.phases, "MOUNTED"));
+        assertTrue(hooks.phases.indexOf("NATIVE_PROBE_REJECTED") < hooks.phases.indexOf("MOUNTED"));
         assertEquals(List.of(View.VISIBLE, View.INVISIBLE), access.validationVisibility.subList(0, 2));
         assertEquals(access.prepared.placement().clip(), windowBounds(clip));
         assertHostGeometry();
@@ -182,6 +188,7 @@ public class NativeImeEntryTest {
         NativeFixture access = new NativeFixture();
         load(WRONG_ARCHIVE, access);
         assertEquals(List.of(WRONG_ARCHIVE), checkedArchives);
+        assertEquals(List.of("MODULE_LOADED", "PACKAGE_READY", "ARCHIVE_REJECTED"), hooks.phases);
         assertTrue(hooks.table.isEmpty());
         assertTrue(hostRequests.isEmpty());
         assertTrue(nativeRequests.isEmpty());
@@ -440,6 +447,7 @@ public class NativeImeEntryTest {
     /** Records only real registrations and runs their chain around the synthetic host original. */
     private static final class Hooks {
         final Map<Method, List<XposedInterface.Hooker>> table = new HashMap<>();
+        final List<String> phases = new ArrayList<>();
 
         boolean registered(Method method) { return table.containsKey(method); }
 
@@ -447,7 +455,14 @@ public class NativeImeEntryTest {
             return proxy(XposedInterface.class, (p, m, a) -> switch (m.getName()) {
                 case "hook" -> builder((Method) a[0]);
                 case "deoptimize" -> true;
-                case "log" -> null;
+                case "log" -> {
+                    assertEquals(android.util.Log.INFO, a[0]);
+                    assertEquals("WeType60201", a[1]);
+                    assertEquals(3, a.length);
+                    assertNotNull(Scene60201.State.valueOf((String) a[2]));
+                    phases.add((String) a[2]);
+                    yield null;
+                }
                 default -> throw unexpected(m);
             });
         }
