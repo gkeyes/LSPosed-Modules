@@ -136,7 +136,10 @@ def check_code(apk, trial=False):
     fixtures = {t for t in types if family(t) in tests or
                 t.startswith((b'Lorg/junit/', b'Ljunit/', b'Lorg/robolectric/', b'Landroidx/test/'))}
     require(not fixtures, f'Test/fixture descriptors in release DEX: {sorted(fixtures)}')
-    foreign = {d for d in defined if not d.startswith(NAMESPACE)}
+    # D8 emits exactly this java.lang.Record compatibility marker for minSdk 26.
+    # Do not permit any other compiler namespace class, test fixture or host class.
+    compiler_markers = {b'Lcom/android/tools/r8/RecordTag;'} if trial else set()
+    foreign = {d for d in defined if not d.startswith(NAMESPACE)} - compiler_markers
     require(not foreign, f'Classes outside this standalone module: {sorted(foreign)}')
     print(f'Signed manifest, API 102 metadata and {len(defined)} definitions across {len(dex)} DEX verified.')
 
