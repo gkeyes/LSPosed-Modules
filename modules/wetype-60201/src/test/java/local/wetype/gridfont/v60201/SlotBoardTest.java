@@ -181,7 +181,18 @@ public class SlotBoardTest {
     @Test public void refusesNarrowShortClippedAndOverlappingUnsampledMainKey() {
         Scene s = new Scene(false, true, 7);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) s.p.getLayoutParams();
-        lp.width = 3 * s.rows[0].width() - 1; s.p.setLayoutParams(lp); layout(); assertNull(s.show(null));
+        lp.width = 3 * s.rows[0].width() - 1; s.p.setLayoutParams(lp); layout();
+        SlotBoard adapted = s.show(null); assertNotNull(adapted); layout(); assertTrue(adapted.live());
+        assertTrue(key(s, 0).getWidth() < s.rows[0].width());
+        ViewGroup narrowPad = (ViewGroup) s.slot.getChildAt(1); Rect narrowBank = bounds(narrowPad);
+        for (int i = 0; i < 12; ++i) {
+            Button b = key(s, i); Rect r = bounds(b); assertTrue(narrowBank.contains(r)); click(r.centerX(), r.centerY());
+        }
+        assertEquals(LABELS, s.route.taps); assertTrue(s.originalXs.isEmpty()); s.route.taps.clear();
+        adapted.remove(); idle(48); layout(); assertEquals(View.VISIBLE, s.p.getVisibility());
+        lp.width = 3 * 32; s.p.setLayoutParams(lp); layout();
+        SlotBoard atFloor = s.show(null); assertNotNull(atFloor); atFloor.remove(); idle(48); layout();
+        lp.width = 3 * 32 - 1; s.p.setLayoutParams(lp); layout(); assertNull(s.show(null));
         lp.width = PW; s.p.setLayoutParams(lp); layout();
         Rect[] bad = rowsCopy(s.rows); bad[2].bottom = bad[2].top + 31;
         assertNull(SlotBoard.show(null, s.k, s.slot, bad, s.route));
@@ -296,7 +307,7 @@ public class SlotBoardTest {
         assertEquals(k.top + s.rows[0].top, bank.top); assertEquals(k.top + s.rows[3].bottom, bank.bottom);
         Rect prev = null;
         for (int i = 0; i < 12; ++i) {
-            Button b = key(s, i); assertEquals(Button.class, b.getClass()); assertEquals(LABELS.get(i), b.getText().toString());
+            Button b = key(s, i); assertEquals(Button.class, b.getClass()); assertFalse("numeric glyphs use regular typeface", b.getTypeface().isBold()); assertEquals(400, b.getTypeface().getWeight()); assertEquals(LABELS.get(i), b.getText().toString());
             Rect actual = bounds(b), row = s.rows[i / 3]; assertTrue(bank.contains(actual));
             assertEquals(k.top + row.top, actual.top); assertEquals(k.top + row.bottom, actual.bottom);
             assertEquals(i < 9 ? row.width() : 62, actual.width());

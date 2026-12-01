@@ -274,7 +274,7 @@ def green(current, old_root):
     apks = list((ROOT / 'build/outputs').rglob('*.apk'))
     require(len(apks) == 1 and apks[0].parent.name == 'release' and apks[0].name.endswith('-unsigned.apk'),
             f'Expected one unsigned release and no debug output: {apks}')
-    summary(f'**Green · 3.0.1**: {len(cases)} distinct passing JVM cases ({len(contract)} required); no skips. '
+    summary(f'**Green · 3.0.2**: {len(cases)} distinct passing JVM cases ({len(contract)} required); no skips. '
             f'Unchanged commit `{os.environ["GITHUB_SHA"]}`, src/test SHA-256 `{fixture_hash(current)}`; '
             f'same Ime60201Test.java SHA-256 in both reds and green: `{current[IME]}`. Not a device test.\n\n' +
             '\n'.join(f'- `{test}` — {", ".join(sorted(labels))}' for test, labels in contract.items()))

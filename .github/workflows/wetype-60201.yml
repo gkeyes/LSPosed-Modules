@@ -73,24 +73,24 @@ jobs:
           REGISTRATION_IME_SHA: ${{ steps.registration.outputs.ime_sha }}
           BASELINE_PRODUCTION_SHA: ${{ steps.baseline.outputs.production_sha }}
         run: python3 -B ci/test_gate.py red-outer
-      - name: Green - current required JVM tests and assemble 3.0.1 release
+      - name: Green - current required JVM tests and assemble 3.0.2 release
         env:
           REGISTRATION_SOURCE_SHA: ${{ steps.registration.outputs.source_sha }}
           REGISTRATION_IME_SHA: ${{ steps.registration.outputs.ime_sha }}
           OUTER_IME_SHA: ${{ steps.outer.outputs.ime_sha }}
         run: python3 -B ci/test_gate.py green
-      - name: Sign and verify the only 3.0.1 release APK
+      - name: Sign and verify the only 3.0.2 release APK
         env:
           KEYSTORE: ${{ secrets.WETYPE_RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.WETYPE_RELEASE_STORE_PASSWORD }}
           EXPECTED: ${{ vars.WETYPE_RELEASE_CERT_SHA256 }}
         run: bash ci/sign-release.sh
-      - name: Upload the signed 3.0.1 APK and SHA-256 evidence
+      - name: Upload the signed 3.0.2 APK and SHA-256 evidence
         uses: actions/upload-artifact@v4
         with:
           name: wetype-60201-release
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/wetype-60201-release/wetype-gridfont-3.0.1-60201.apk
+            ${{ runner.temp }}/wetype-60201-release/wetype-gridfont-3.0.2-60201.apk
             ${{ runner.temp }}/wetype-60201-release/SHA256SUMS.txt
             ${{ runner.temp }}/wetype-60201-release/SIGNING-CERT-SHA256.txt

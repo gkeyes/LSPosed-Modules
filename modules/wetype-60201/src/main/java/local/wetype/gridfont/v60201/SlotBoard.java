@@ -5,6 +5,7 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Matrix;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
@@ -284,7 +285,8 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
             b.setAllCaps(false); b.setGravity(Gravity.CENTER); b.setSingleLine(true); b.setIncludeFontPadding(false);
             b.setMinWidth(0); b.setMinHeight(0); b.setMinimumWidth(0); b.setMinimumHeight(0);
             b.setPadding(0, 0, 0, 0); b.setStateListAnimator(null); b.setBackgroundTintList(null); b.setFocusable(false);
-            b.setText(label); b.setTextColor(night ? 0xfff2f2f3 : 0xff202124);
+            b.setText(label); b.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+            b.setTextColor(night ? 0xfff2f2f3 : 0xff202124);
             b.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(Math.min(.68f * r.width(), .58f * r.height()),
                     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22f, dm)));
             GradientDrawable face = new GradientDrawable();
@@ -399,16 +401,21 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
             if (!(pk.right <= mainLeft || pk.left >= mainRight)) return null;
             float density = k.getResources().getDisplayMetrics().density;
             if (!Float.isFinite(density) || density <= 0f) return null;
-            int min = Math.max(1, (int) Math.ceil(32f * density)); // a floor, not a nominal row-size estimate
+            int min = Math.max(1, (int) Math.ceil(32f * density)); // keep a usable touch floor; only a too-narrow panel shrinks columns
             int[] widths = {rows[0].width(), rows[1].width(), rows[2].width()}; Arrays.sort(widths);
+            int gapLimit = Math.min(gap, Math.round(4f * density));
+            if (pk.width() < 3L * min) return null;
             Rect[] cells = new Rect[LABELS.length];
             for (int i = 0; i < 4; i++) {
-                int width = i < 3 ? rows[i].width() : widths[1];
-                if (width < min || rows[i].height() < min || 3L * width > pk.width()) return null;
-                int gutter = Math.min(Math.min(gap, Math.round(4f * density)), (pk.width() - 3 * width) / 2);
-                int start = (pk.width() - 3 * width - 2 * gutter) / 2;
+                int natural = i < 3 ? rows[i].width() : widths[1];
+                int width = 3L * natural <= pk.width()
+                        ? natural
+                        : Math.max(min, Math.min(natural, (pk.width() - 2 * gapLimit) / 3));
+                if (width < min || 3L * width > pk.width() || rows[i].height() < min) return null;
+                int rowGutter = Math.min(gapLimit, (pk.width() - 3 * width) / 2);
+                int start = (pk.width() - 3 * width - 2 * rowGutter) / 2;
                 for (int j = 0; j < 3; j++) {
-                    int left = start + j * (width + gutter);
+                    int left = start + j * (width + rowGutter);
                     cells[3 * i + j] = new Rect(left, rows[i].top - rows[0].top, left + width, rows[i].bottom - rows[0].top);
                 }
             }
