@@ -1,5 +1,6 @@
 package local.wetype.gridfont.v60201;
 
+import android.animation.LayoutTransition;
 import android.graphics.Rect;
 import android.os.Looper;
 import android.view.Gravity;
@@ -55,7 +56,7 @@ final class NativeNumberLease implements View.OnAttachStateChangeListener {
             var attrs = new FrameLayout.LayoutParams(box.width(), box.height(), Gravity.LEFT | Gravity.TOP);
             attrs.leftMargin = Math.subtractExact(Math.subtractExact(box.left, figure.slotX()), slot.getPaddingLeft());
             attrs.topMargin = Math.subtractExact(Math.subtractExact(box.top, figure.slotY()), slot.getPaddingTop());
-            slot.addView(clip, attrs);
+            changeOwnedChild(slot, true, () -> slot.addView(clip, attrs));
             if (!lease.closed && clip.getParent() == slot && figure.original().getParent() == slot) return lease;
         } catch (RuntimeException | LinkageError unavailable) { /* host changed during staging */ }
         if (lease != null) lease.close();
@@ -74,7 +75,7 @@ final class NativeNumberLease implements View.OnAttachStateChangeListener {
         if (!verify(false)) { close(); return false; }
         try {
             hidOriginal = true; // install the visibility lease before invoking callback-capable code
-            original.setVisibility(View.INVISIBLE);
+            changeOwnedChild(slot, false, () -> original.setVisibility(View.INVISIBLE));
             if (!verify(true)) { close(); return false; }
             clip.setShownForLease(true);
             published = true;
@@ -115,12 +116,31 @@ final class NativeNumberLease implements View.OnAttachStateChangeListener {
         original.removeOnAttachStateChangeListener(this);
         // Don't resurrect a view removed or hidden differently by the host.
         if (hidOriginal && original.getParent() == slot && NativeNumberHostRegion.original(slot) == original
-                && original.getVisibility() == View.INVISIBLE) original.setVisibility(View.VISIBLE);
+                && original.getVisibility() == View.INVISIBLE) {
+            changeOwnedChild(slot, true, () -> original.setVisibility(View.VISIBLE));
+        }
         if (clip.getParent() == slot) {
             // Close can run in a layout/attach callback. The clip is already nonvisual and inert.
             new android.os.Handler(Looper.getMainLooper()).post(() -> {
-                if (clip.getParent() == slot) slot.removeView(clip);
+                if (clip.getParent() == slot) changeOwnedChild(slot, false, () -> slot.removeView(clip));
             });
+        }
+    }
+
+    private static void changeOwnedChild(FrameLayout parent, boolean showing, Runnable operation) {
+        LayoutTransition transition = parent.getLayoutTransition();
+        if (transition == null || transition.isRunning()) { operation.run(); return; }
+        int own = showing ? LayoutTransition.APPEARING : LayoutTransition.DISAPPEARING;
+        int siblings = showing ? LayoutTransition.CHANGE_APPEARING : LayoutTransition.CHANGE_DISAPPEARING;
+        boolean ownEnabled = transition.isTransitionTypeEnabled(own);
+        boolean siblingsEnabled = transition.isTransitionTypeEnabled(siblings);
+        try {
+            if (ownEnabled) transition.disableTransitionType(own);
+            if (siblingsEnabled) transition.disableTransitionType(siblings);
+            operation.run();
+        } finally {
+            if (siblingsEnabled) transition.enableTransitionType(siblings);
+            if (ownEnabled) transition.enableTransitionType(own);
         }
     }
 

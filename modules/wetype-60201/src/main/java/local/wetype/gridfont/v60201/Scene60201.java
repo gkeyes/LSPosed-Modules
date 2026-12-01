@@ -14,7 +14,9 @@ import java.util.WeakHashMap;
 /** One IME tree generation. No global view hook, input connection or per-key telemetry. */
 final class Scene60201 {
     enum State { REGISTERED, SERVICE_SKIP, LAYOUT_SKIP, INPUT_ROOT, DRAWING_ROOT, FOUND_T9,
-        NO_TARGET, MULTIPLE, FLOATING, GEOMETRY, WAIT_WIDE, MOUNTED, FINISHED, HOST_SKIP }
+        NO_TARGET, MULTIPLE, FLOATING, GEOMETRY, WAIT_WIDE, MOUNTED, FINISHED, HOST_SKIP,
+        NATIVE_BINDING_UNAVAILABLE, NATIVE_ADJUST_READY, NATIVE_REGION_WAIT, NATIVE_PROBE_REJECTED,
+        NATIVE_STAGE_REJECTED, NATIVE_STAGED, NATIVE_POST_LAYOUT_REJECTED }
     private final HostApi host;
     private final Class<?> base;
     private final WeakHashMap<Object,Boolean> deadServices=new WeakHashMap<>();
@@ -23,7 +25,7 @@ final class Scene60201 {
     private Canvas current;
     private int phases;
     Wide60201 wide;
-    NativeNumberProbe nativeProbe;
+    NativeNumberAccess nativeProbe;
     private final boolean nativeOnly;
     Scene60201(HostApi h, Class<?> base, boolean nativeOnly) {
         this.host = h; this.base = base; this.nativeOnly = nativeOnly;
@@ -73,6 +75,9 @@ final class Scene60201 {
         SlotBoard slotBoard;
         NativeNumberLease nativeLease;
         NativeNumberHostRegion.Figure lastNativeAttempt;
+        private static final int NATIVE_RETRY_MS = 180, NATIVE_ATTEMPTS = 3;
+        int nativeAttempts, regionWaits;
+        long nextNativeAttempt, nextRegionWait;
         final Rect visibleBounds=new Rect();
         SlotBoard.Keys actions;
         long lastFullCheck;
@@ -89,6 +94,7 @@ final class Scene60201 {
             SlotBoard old = slotBoard;
             NativeNumberLease lease = nativeLease;
             slotBoard = null; nativeLease = null; lastNativeAttempt = null; keyboard = null; actions = null;
+            nativeAttempts = 0; nextNativeAttempt = 0; regionWaits = 0; nextRegionWait = 0;
             if (old != null) old.remove();
             if (lease != null) lease.close();
         }
@@ -97,30 +103,65 @@ final class Scene60201 {
             return NativeNumberHostRegion.capture(root, k, slot, own, hidden,
                     nativeProbe.protectedStock(k, host.keyboardClass()));
         }
-        void stageNative(View k, FrameLayout slot) {
+        void stageNative(View k, FrameLayout slot, long now) {
             keyboard = k;
-            if (nativeProbe == null) { note(State.HOST_SKIP); return; }
+            if (nativeProbe == null) { note(State.NATIVE_BINDING_UNAVAILABLE); return; }
+            note(State.FOUND_T9);
             if (nativeLease != null) {
                 if (nativeLease.belongs(slot, NativeNumberHostRegion.original(slot))) {
-                    if (nativeLease.publish()) note(State.MOUNTED);
+                    if (nativeLease.publish()) {
+                        note(State.MOUNTED);
+                        nativeAttempts = 0; nextNativeAttempt = 0;
+                    }
                     if (!nativeLease.closed()) return;
                 }
+                note(State.NATIVE_POST_LAYOUT_REJECTED);
                 nativeLease.close(); nativeLease = null;
-                return; // A closed clip is removed asynchronously; don't recapture a transient tree.
+                retryNative(now);
+                return; // Wait for async removal before measuring the same native slot again.
             }
             var figure = nativeRegion(k, slot, null, false);
-            if (figure == null || figure.equals(lastNativeAttempt)) return;
-            lastNativeAttempt = figure;
+            if (figure == null) {
+                note(State.NATIVE_REGION_WAIT);
+                // Animation/reparenting may not change the final rectangle or trigger a new layout.
+                if (regionWaits < NATIVE_ATTEMPTS && now >= nextRegionWait) {
+                    regionWaits++;
+                    nextRegionWait = now + NATIVE_RETRY_MS;
+                    root.postInvalidateDelayed(NATIVE_RETRY_MS);
+                }
+                return;
+            }
+            regionWaits = 0; nextRegionWait = 0;
+            if (!figure.equals(lastNativeAttempt)) {
+                lastNativeAttempt = figure;
+                nativeAttempts = 0; nextNativeAttempt = 0;
+            }
+            if (nativeAttempts >= NATIVE_ATTEMPTS || now < nextNativeAttempt) return;
             float density = k.getResources().getDisplayMetrics().density;
             if (!Float.isFinite(density) || density <= 0f) return;
             int minHit = (int) Math.ceil(32f * density);
+            nativeAttempts++;
             var prepared = nativeProbe.measure(slot, figure.stockWidth(), figure.stockHeight(),
                     figure.side(), figure.protectedRegions(), minHit);
-            if (prepared == null) { note(State.GEOMETRY); return; }
+            if (prepared == null) {
+                note(State.NATIVE_PROBE_REJECTED);
+                retryNative(now);
+                return;
+            }
             nativeLease = NativeNumberLease.stage(slot, prepared,
                     (own, hidden) -> nativeRegion(k, slot, own, hidden),
                     (clip, live) -> nativeProbe.stillFits(prepared, clip, live.side(), live.protectedRegions(), minHit),
                     (clip, x, y) -> nativeProbe.startsOnNativeKey(prepared, clip, x, y));
+            if (nativeLease == null) {
+                note(State.NATIVE_STAGE_REJECTED);
+                retryNative(now);
+            } else note(State.NATIVE_STAGED);
+        }
+        void retryNative(long now) {
+            if (nativeAttempts < NATIVE_ATTEMPTS) {
+                nextNativeAttempt = now + NATIVE_RETRY_MS;
+                root.postInvalidateDelayed(NATIVE_RETRY_MS);
+            }
         }
         void close(){retired=true;root.removeOnAttachStateChangeListener(this);unlisten();reset();}
         @Override public void onViewAttachedToWindow(View v){arm();}
@@ -164,7 +205,7 @@ final class Scene60201 {
                 if(host.floating()){reset();note(State.FLOATING);return true;}
                 if(wide==null || !wide.owns(k,root)){reset();note(State.WAIT_WIDE);return true;}
                 if (nativeOnly) {
-                    stageNative(k, slot);
+                    stageNative(k, slot, now);
                     return true; // never fall back to synthetic keys on a real production entry
                 }
                 // Only the expensive row lookup may be throttled, never the template or current owner.

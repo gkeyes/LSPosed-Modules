@@ -8,7 +8,7 @@ import android.widget.FrameLayout;
 import java.util.List;
 
 /** Measures a detached real S4 without displaying, activating, or forwarding touches to it. */
-final class NativeNumberProbe {
+final class NativeNumberProbe implements NativeNumberAccess {
     private final NativeNumberInflation factory;
     private final NativeNumberLiveKeys keys;
 
@@ -33,7 +33,7 @@ final class NativeNumberProbe {
         }
     }
 
-    List<Rect> protectedStock(View stock, Class<?> exactStockType) {
+    @Override public List<Rect> protectedStock(View stock, Class<?> exactStockType) {
         if (stock == null || !stock.isAttachedToWindow()) return null;
         try {
             int[] location = new int[2];
@@ -48,7 +48,7 @@ final class NativeNumberProbe {
      * Use stock keyboard dimensions for native measurement. Only the resulting compact region
      * can be placed into the side. Applies no scale to a key, to the canvas, or to its font.
      */
-    Prepared measure(ViewGroup containingSlot, int stockWidth, int stockHeight, Rect sideInWindow,
+    @Override public Prepared measure(ViewGroup containingSlot, int stockWidth, int stockHeight, Rect sideInWindow,
                      List<Rect> protectedRegions, int minHit) {
         if (Looper.myLooper() != Looper.getMainLooper() || containingSlot == null
                 || !containingSlot.isAttachedToWindow() || stockWidth <= 0 || stockHeight <= 0
@@ -75,7 +75,7 @@ final class NativeNumberProbe {
     }
 
     /** Recheck after the host's actual layout pass; an attach or theme update can move native keys. */
-    boolean stillFits(Prepared prepared, NativeNumberClip clip, Rect liveSideInWindow,
+    @Override public boolean stillFits(Prepared prepared, NativeNumberClip clip, Rect liveSideInWindow,
                       List<Rect> protectedRegions, int minHit) {
         if (prepared == null || clip == null || Looper.myLooper() != Looper.getMainLooper()) return false;
         ViewGroup s4 = prepared.nativeView();
@@ -102,7 +102,7 @@ final class NativeNumberProbe {
         }
     }
 
-    boolean startsOnNativeKey(Prepared prepared, NativeNumberClip clip, float x, float y) {
+    @Override public boolean startsOnNativeKey(Prepared prepared, NativeNumberClip clip, float x, float y) {
         if (!Float.isFinite(x) || !Float.isFinite(y) || x < 0 || y < 0
                 || x >= clip.getWidth() || y >= clip.getHeight()) return false;
         try {

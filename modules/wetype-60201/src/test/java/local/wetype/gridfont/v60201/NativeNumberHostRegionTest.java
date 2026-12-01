@@ -5,6 +5,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.animation.LayoutTransition;
 import android.app.Activity;
 import android.graphics.Rect;
 import android.view.Gravity;
@@ -53,6 +54,17 @@ public class NativeNumberHostRegionTest {
             assertEquals(rect(side), figure.side());
             assertTrue(figure.protectedRegions().contains(rect(candidateBar)));
             assertTrue(figure.protectedRegions().contains(stock.get(0)));
+            var transition = new LayoutTransition() {
+                boolean running;
+                @Override public boolean isRunning() { return running; }
+            };
+            keyboard.setLayoutTransition(transition);
+            assertNotNull("a configured but idle transition must not kill the side", NativeNumberHostRegion.capture(root, keyboard, slot, null, false, stock));
+            transition.running = true;
+            assertNull("a running transition still blocks capture", NativeNumberHostRegion.capture(root, keyboard, slot, null, false, stock));
+            transition.running = false;
+            assertNotNull("the identical geometry is accepted after the transition", NativeNumberHostRegion.capture(root, keyboard, slot, null, false, stock));
+            keyboard.setLayoutTransition(null);
             assertNull(NativeNumberHostRegion.capture(root, keyboard, slot, null, true, stock));
             side.setVisibility(View.INVISIBLE);
             assertNotNull(NativeNumberHostRegion.capture(root, keyboard, slot, null, true, stock));

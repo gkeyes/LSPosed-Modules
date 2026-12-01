@@ -321,7 +321,7 @@ final class NativeSplitEditor {
                 Rect r=new Rect(); if (!v.getLocalVisibleRect(r)) return null;
                 Rect clip=v.getClipBounds(); if (clip!=null && !r.intersect(clip)) return null;
                 if (v instanceof ViewGroup group) {
-                    if (group.getLayoutTransition()!=null || group.getLayoutAnimation()!=null) return null;
+                    if (NativeNumberHostRegion.animationInFlight(group)) return null;
                     if (group.getClipToPadding() && !r.intersect(v.getPaddingLeft(),v.getPaddingTop(),
                             v.getWidth()-v.getPaddingRight(),v.getHeight()-v.getPaddingBottom())) return null;
                 }

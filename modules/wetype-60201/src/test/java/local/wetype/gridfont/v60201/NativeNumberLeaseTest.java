@@ -3,6 +3,7 @@ package local.wetype.gridfont.v60201;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.animation.LayoutTransition;
 import android.app.Activity;
 import android.graphics.Rect;
 import android.os.Looper;
@@ -101,6 +102,29 @@ public class NativeNumberLeaseTest {
             w.original.setVisibility(View.GONE);
             assertFalse(lease.live());
             assertEquals(View.GONE, w.original.getVisibility());
+        }
+    }
+
+    @Test public void ownPublicationAndRemovalDoNotStartAnIdleHostTransition() {
+        try (var w = new Window()) {
+            var transition = new LayoutTransition();
+            w.slot.setLayoutTransition(transition);
+            assertFalse(transition.isRunning());
+            var lease = w.stage();
+            assertNotNull(lease);
+            w.layout();
+            assertTrue(lease.publish());
+            assertFalse(transition.isRunning());
+            assertSame(transition, w.slot.getLayoutTransition());
+            assertTrue(transition.isTransitionTypeEnabled(LayoutTransition.APPEARING));
+            assertTrue(transition.isTransitionTypeEnabled(LayoutTransition.DISAPPEARING));
+            assertTrue(transition.isTransitionTypeEnabled(LayoutTransition.CHANGE_APPEARING));
+            assertTrue(transition.isTransitionTypeEnabled(LayoutTransition.CHANGE_DISAPPEARING));
+            lease.close();
+            w.layout();
+            assertEquals(View.VISIBLE, w.original.getVisibility());
+            assertEquals(1, w.slot.getChildCount());
+            assertFalse(transition.isRunning());
         }
     }
 

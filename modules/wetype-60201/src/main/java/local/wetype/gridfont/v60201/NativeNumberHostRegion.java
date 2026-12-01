@@ -31,7 +31,7 @@ final class NativeNumberHostRegion {
                           List<Rect> stockRegions) {
         if (!(keyboard instanceof ViewGroup k) || root == k || slot == null || slot.getClass() != FrameLayout.class
                 || slot.getId() != SLOT || slot.getParent() != k || !Scene60201.inside(k, root)
-                || stockRegions == null || stockRegions.isEmpty()) return null;
+                || animationInFlight(slot) || stockRegions == null || stockRegions.isEmpty()) return null;
         View original = original(slot);
         if (original == null || original.getVisibility() != (hidden ? View.INVISIBLE : View.VISIBLE)
                 || original.getParent() != slot || !stable(original) || original.getAlpha() <= 0f) return null;
@@ -60,8 +60,7 @@ final class NativeNumberHostRegion {
             for (;;) {
                 if (!(child.getParent() instanceof ViewGroup parent) || !stable(parent)
                         || parent.getWindowToken() != token || parent.getVisibility() != View.VISIBLE
-                        || parent.getAlpha() <= 0f || parent.getLayoutTransition() != null
-                        || parent.getLayoutAnimation() != null) return null;
+                        || parent.getAlpha() <= 0f || animationInFlight(parent)) return null;
                 Rect content = content(parent);
                 if (content == null || !content.contains(side)) return null;
                 if (!siblingBounds(parent, null, null, child, token, reserved)) return null;
@@ -94,6 +93,13 @@ final class NativeNumberHostRegion {
         return true;
     }
 
+    static boolean animationInFlight(ViewGroup group) {
+        var transition = group.getLayoutTransition();
+        if (transition != null && transition.isRunning()) return true;
+        var layoutAnimation = group.getLayoutAnimation();
+        return layoutAnimation != null && !layoutAnimation.isDone();
+    }
+
     private static Rect content(ViewGroup v) {
         Rect r = new Rect(0, 0, v.getWidth(), v.getHeight());
         if (r.isEmpty()) return null;
@@ -106,7 +112,9 @@ final class NativeNumberHostRegion {
 
     private static boolean stable(View v) {
         if (!v.isAttachedToWindow() || !v.isLaidOut() || v.getScrollX() != 0 || v.getScrollY() != 0
-                || v.getAnimation() != null || v.getWindowVisibility() != View.VISIBLE) return false;
+                || v.getWindowVisibility() != View.VISIBLE) return false;
+        var animation = v.getAnimation();
+        if (animation != null && (!animation.hasEnded() || animation.getFillAfter())) return false;
         if (android.os.Build.VERSION.SDK_INT >= 29 && v.getAnimationMatrix() != null
                 && !v.getAnimationMatrix().isIdentity()) return false;
         float[] matrix = new float[9];
