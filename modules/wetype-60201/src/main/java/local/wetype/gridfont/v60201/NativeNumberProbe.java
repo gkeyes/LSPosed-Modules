@@ -102,6 +102,19 @@ final class NativeNumberProbe {
         }
     }
 
+    boolean startsOnNativeKey(Prepared prepared, NativeNumberClip clip, float x, float y) {
+        if (!Float.isFinite(x) || !Float.isFinite(y) || x < 0 || y < 0
+                || x >= clip.getWidth() || y >= clip.getHeight()) return false;
+        try {
+            var placement = prepared.placement();
+            int wx = Math.addExact(placement.clip().left, (int) x);
+            int wy = Math.addExact(placement.clip().top, (int) y);
+            var current = keys.snapshot(prepared.nativeView(), placement.sourceX(), placement.sourceY());
+            if (current != null) for (var key : current) if (key.hit().contains(wx, wy)) return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) { }
+        return false;
+    }
+
     // Verified XML: stock ex.xml owns a symbol strip; wide ey.xml owns the same strip
     // and an empty local FrameLayout. Never hide a shared panel or an unknown child.
     private static boolean knownSupportViews(ViewGroup s4) {

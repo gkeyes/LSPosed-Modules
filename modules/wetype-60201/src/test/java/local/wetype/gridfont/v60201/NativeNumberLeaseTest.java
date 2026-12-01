@@ -61,7 +61,7 @@ public class NativeNumberLeaseTest {
                 Rect rect = bounds(slot);
                 return new NativeNumberHostRegion.Figure(original, side, List.of(new Rect(1, 10, 400, 300)),
                         rect.left, rect.top, 606, 232);
-            }, (clip, figure) -> layoutAccepted && bounds(clip).equals(box) && nativeView.getParent() == clip);
+            }, (clip, figure) -> layoutAccepted && bounds(clip).equals(box) && nativeView.getParent() == clip, null);
         }
         @Override public void close() { ctrl.close(); }
     }

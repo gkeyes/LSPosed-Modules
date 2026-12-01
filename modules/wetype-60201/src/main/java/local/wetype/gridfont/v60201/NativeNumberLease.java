@@ -10,6 +10,7 @@ import android.widget.FrameLayout;
 final class NativeNumberLease implements View.OnAttachStateChangeListener {
     interface Region { NativeNumberHostRegion.Figure capture(View ownClip, boolean originalHidden); }
     interface Validator { boolean fits(NativeNumberClip clip, NativeNumberHostRegion.Figure figure); }
+    interface StartHit { boolean contains(NativeNumberClip clip, float x, float y); }
 
     private final FrameLayout slot;
     private final View original;
@@ -29,7 +30,7 @@ final class NativeNumberLease implements View.OnAttachStateChangeListener {
 
     /** Publish is a separate, explicit call; this doesn't touch the real candidate panel. */
     static NativeNumberLease stage(FrameLayout slot, NativeNumberProbe.Prepared data,
-                                   Region region, Validator validator) {
+                                   Region region, Validator validator, StartHit startHit) {
         if (Looper.myLooper() != Looper.getMainLooper() || slot == null || data == null
                 || region == null || validator == null || slot.isInLayout() || !slot.isAttachedToWindow()) return null;
         NativeNumberLease lease = null;
@@ -42,6 +43,12 @@ final class NativeNumberLease implements View.OnAttachStateChangeListener {
             // clip emits no draw/accessibility/touch until publish(). Keep the original visible.
             clip.setShownForLease(false);
             lease = new NativeNumberLease(slot, figure.original(), clip, region, validator);
+            NativeNumberLease owner = lease;
+            if (startHit != null) clip.setTouchOwner(new NativeNumberClip.TouchOwner() {
+                @Override public boolean live() { return owner.live(); }
+                @Override public boolean startsOnNativeKey(float x, float y) { return startHit.contains(clip, x, y); }
+                @Override public void revoke() { owner.close(); }
+            });
             slot.addOnAttachStateChangeListener(lease);
             figure.original().addOnAttachStateChangeListener(lease);
             clip.addOnAttachStateChangeListener(lease);

@@ -119,7 +119,8 @@ final class Scene60201 {
             if (prepared == null) { note(State.GEOMETRY); return; }
             nativeLease = NativeNumberLease.stage(slot, prepared,
                     (own, hidden) -> nativeRegion(k, slot, own, hidden),
-                    (clip, live) -> nativeProbe.stillFits(prepared, clip, live.side(), live.protectedRegions(), minHit));
+                    (clip, live) -> nativeProbe.stillFits(prepared, clip, live.side(), live.protectedRegions(), minHit),
+                    (clip, x, y) -> nativeProbe.startsOnNativeKey(prepared, clip, x, y));
         }
         void close(){retired=true;root.removeOnAttachStateChangeListener(this);unlisten();reset();}
         @Override public void onViewAttachedToWindow(View v){arm();}

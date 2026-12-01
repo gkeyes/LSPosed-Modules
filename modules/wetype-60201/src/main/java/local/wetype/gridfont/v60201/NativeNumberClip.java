@@ -2,15 +2,27 @@ package local.wetype.gridfont.v60201;
 
 import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
-/** Preview-only: lets the native view draw itself, clipped at the measured numeric envelope. */
+/** Native view container: clips paint and admits gestures, but never interprets or emits a key. */
 final class NativeNumberClip extends FrameLayout {
+    interface TouchOwner {
+        boolean live();
+        boolean startsOnNativeKey(float x, float y);
+        void revoke();
+    }
+
     private final View child;
     private final int width, height, childWidth, childHeight, childX, childY;
-    private boolean shownForLease = true;
+    private boolean shownForLease = true, forwarding;
+    private TouchOwner touchOwner;
+    private MotionEvent last; // private framework event copy, cleared on UP/CANCEL; never logged
+
+    void setTouchOwner(TouchOwner owner) { touchOwner = owner; }
 
     NativeNumberClip(NativeNumberProbe.Prepared prepared) {
         super(prepared.nativeView().getContext());
@@ -42,6 +54,11 @@ final class NativeNumberClip extends FrameLayout {
     void setShownForLease(boolean shown) {
         if (shownForLease == shown) return;
         shownForLease = shown;
+        if (!shown && last != null) {
+            // Revocation can be triggered by a candidate callback inside native dispatch.
+            // Queue cancellation before the lease's queued removal rather than reentering S4.
+            new Handler(Looper.getMainLooper()).post(this::cancelGesture);
+        }
         invalidate();
     }
 
@@ -56,8 +73,70 @@ final class NativeNumberClip extends FrameLayout {
         }
     }
 
-    /** No touches, no native vibration, no input events in the visual proof phase. */
-    @Override public boolean dispatchTouchEvent(MotionEvent event) { return false; }
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (Looper.myLooper() != Looper.getMainLooper() || forwarding || event == null) return false;
+        boolean down = event.getActionMasked() == MotionEvent.ACTION_DOWN;
+        boolean ownedGesture = last != null;
+        if (down && ownedGesture) {
+            cancelGesture();
+            ownedGesture = false;
+        }
+        if (!down && !ownedGesture) return false;
+        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            cancelGesture();
+            return true;
+        }
+        TouchOwner gate = touchOwner;
+        try {
+            boolean onePointer = event.getPointerCount() == 1 && (down
+                    || (event.getDownTime() == last.getDownTime() && event.getPointerId(0) == last.getPointerId(0)));
+            int action = event.getActionMasked();
+            if (!shownForLease || gate == null || !onePointer || !Float.isFinite(event.getX())
+                    || !Float.isFinite(event.getY()) || !gate.live() || !shownForLease
+                    || (down && !gate.startsOnNativeKey(event.getX(), event.getY()))
+                    || (!down && action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_UP)) {
+                cancelGesture();
+                return ownedGesture;
+            }
+            remember(event); // retain enough for a single Android CANCEL if the native view is revoked
+            forwarding = true;
+            boolean took = super.dispatchTouchEvent(event);
+            if (action == MotionEvent.ACTION_UP || (down && !took)) forget();
+            return took || ownedGesture;
+        } catch (RuntimeException | LinkageError ambiguousNativeResult) {
+            // Do not replay an event which may already have reached the host.
+            boolean attempted = forwarding;
+            if (gate != null) gate.revoke();
+            return attempted || ownedGesture;
+        } finally {
+            forwarding = false;
+        }
+    }
+
+    private void remember(MotionEvent event) {
+        forget();
+        last = MotionEvent.obtainNoHistory(event);
+    }
+
+    private void forget() {
+        if (last != null) { last.recycle(); last = null; }
+    }
+
+    private void cancelGesture() {
+        MotionEvent event = last;
+        last = null;
+        if (event == null) return;
+        try {
+            forwarding = true;
+            event.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(event);
+        } catch (RuntimeException | LinkageError uncertain) {
+            if (touchOwner != null) touchOwner.revoke();
+        } finally {
+            forwarding = false;
+            event.recycle();
+        }
+    }
 
     private static int exact(int n) { return MeasureSpec.makeMeasureSpec(n, MeasureSpec.EXACTLY); }
 }
