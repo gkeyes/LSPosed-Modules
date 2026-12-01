@@ -33,7 +33,7 @@ final class SlotBoard implements View.OnAttachStateChangeListener, ViewTreeObser
     private static final String PANEL = "com.tencent.wetype.plugin.hld.alternativet9.ImeAlternativeWordsPanel";
     private static final String[] LABELS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"};
     private static final Typeface REGULAR = Build.VERSION.SDK_INT >= 28
-            ? Typeface.create("sans-serif", 400, false)
+            ? Typeface.create(Typeface.SANS_SERIF, 400, false)
             : Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL);
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
