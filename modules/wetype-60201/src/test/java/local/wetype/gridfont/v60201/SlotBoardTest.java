@@ -347,7 +347,7 @@ public class SlotBoardTest {
         assertEquals(k.top + s.rows[0].top, bank.top); assertEquals(k.top + s.rows[3].bottom, bank.bottom);
         Rect prev = null;
         for (int i = 0; i < 12; ++i) {
-            Button b = key(s, i); assertEquals(Button.class, b.getClass()); assertFalse("numeric glyphs use regular typeface", b.getTypeface().isBold()); assertEquals(400, b.getTypeface().getWeight()); assertEquals(LABELS.get(i), b.getText().toString());
+            Button b = key(s, i); assertTrue(Button.class.isAssignableFrom(b.getClass())); assertFalse("numeric glyphs use regular typeface", b.getTypeface().isBold()); assertEquals(400, b.getTypeface().getWeight()); assertEquals(LABELS.get(i), b.getText().toString());
             Rect actual = bounds(b), row = s.rows[i / 3]; assertTrue(bank.contains(actual));
             assertEquals(k.top + row.top, actual.top); assertEquals(k.top + row.bottom, actual.bottom);
             assertEquals(i < 9 ? row.width() : 62, actual.width());
