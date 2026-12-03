@@ -13,6 +13,7 @@ final class NativeNumberProbe implements NativeNumberAccess {
     private final NativeNumberLiveKeys keys;
     private Scene60201.State rejectedMeasure;
     private boolean geometryReported;
+    private Rect reportedFive;
 
     @Override public Scene60201.State rejectedMeasureReason() { return rejectedMeasure; }
 
@@ -118,8 +119,19 @@ final class NativeNumberProbe implements NativeNumberAccess {
             s4.getLocationInWindow(location);
             if (location[0] != prepared.placement().sourceX() || location[1] != prepared.placement().sourceY())
                 return false;
-            return NativeNumberBounds.fits(liveSideInWindow, windowClip, protectedRegions,
-                    keys.snapshot(s4, location[0], location[1]), minHit);
+            var liveKeys = keys.snapshot(s4, location[0], location[1]);
+            boolean fits = NativeNumberBounds.fits(liveSideInWindow, windowClip, protectedRegions, liveKeys, minHit);
+            if (fits && "userdebug".equals(android.os.Build.TYPE)) {
+                Rect five = new Rect(liveKeys.get(4).draw());
+                int[] screen = new int[2];
+                s4.getLocationOnScreen(screen);
+                five.offset(screen[0] - location[0], screen[1] - location[1]);
+                if (!five.equals(reportedFive)) {
+                    reportedFive = five;
+                    android.util.Log.i("WeType60201", "S4_TEST_KEY5 " + five.centerX() + " " + five.centerY());
+                }
+            }
+            return fits;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return false;
         }
