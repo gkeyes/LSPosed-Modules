@@ -74,7 +74,6 @@ public final class Module60201 extends XposedModule {
             scene.wide=Wide60201.connect(this,loader,scene); // if the native presentation cannot be preserved, leave the template alone
             if (nativeOnly) {
                 if (scene.wide != null) scene.nativeProbe = nativeFactory.connect(this, loader);
-                if (scene.nativeProbe != null) installWideSpace(loader, host.keyboardClass());
                 else scene.note(Scene60201.State.WIDE_BINDING_UNAVAILABLE);
                 if (scene.nativeProbe == null) scene.note(Scene60201.State.NATIVE_BINDING_UNAVAILABLE);
                 if (NativeSplitEditor.connect(this, loader) != null) scene.note(Scene60201.State.NATIVE_ADJUST_READY);
@@ -82,56 +81,6 @@ public final class Module60201 extends XposedModule {
             installed=true; scene.note(Scene60201.State.REGISTERED);
         } catch(ReflectiveOperationException | RuntimeException | LinkageError e){
             trace(Scene60201.State.REGISTRATION_UNAVAILABLE);
-        }
-    }
-
-    /** The wide S1 template owns the punctuation strip and language switch. Give only
-     * its num cell to space before the host builds either drawing or touch bounds. */
-    private void installWideSpace(ClassLoader loader, Class<?> s1) {
-        try {
-            Class<?> drawer = Class.forName(H + "keyboard.selfdraw.o", false, loader);
-            Method read = drawer.getDeclaredMethod("t1");
-            Class<?> data = read.getReturnType();
-            Method copy = data.getMethod("deepCopy");
-            Method config = data.getMethod("getConfig");
-            Method gravity = config.getReturnType().getMethod("getGravity");
-            Method keys = data.getMethod("getKeys");
-            Method setKeys = data.getMethod("setKeys", java.util.List.class);
-            Class<?> key = Class.forName(H + "keyboard.selfdraw.bean.KeyData", false, loader);
-            Method id = key.getMethod("getId");
-            Method width = key.getMethod("getWidth");
-            Method setWidth = key.getMethod("setWidth", Float.class);
-            hook(read).intercept(chain -> {
-                Object original = chain.proceed();
-                if (original == null || chain.getThisObject().getClass() != s1) return original;
-                try {
-                    if (!Integer.valueOf(2).equals(gravity.invoke(config.invoke(original)))) return original;
-                    Object clone = copy.invoke(original);
-                    if (clone == original || clone == null) return original;
-                    java.util.List<?> rows = (java.util.List<?>) keys.invoke(clone);
-                    if (rows.size() != 4 || !(rows.get(3) instanceof java.util.List<?> last)
-                            || last.size() != 5) return original;
-                    String[] expected = {"symbol", "num", "space", "chSwitch", "enter"};
-                    for (int i = 0; i < expected.length; i++) {
-                        if (!expected[i].equals(id.invoke(last.get(i)))) return original;
-                    }
-                    java.util.List<?> sourceRows = (java.util.List<?>) keys.invoke(original);
-                    if (((java.util.List<?>) sourceRows.get(3)).get(2) == last.get(2)) return original;
-                    Float space = (Float) width.invoke(last.get(2)), num = (Float) width.invoke(last.get(1));
-                    if (space == null || num == null || !(space > 0 && num > 0)) return original;
-                    setWidth.invoke(last.get(2), space + num);
-                    java.util.List<Object> row = new java.util.ArrayList<>(last);
-                    row.remove(1);
-                    java.util.List<Object> updated = new java.util.ArrayList<>(rows);
-                    updated.set(3, row);
-                    setKeys.invoke(clone, updated);
-                    return clone;
-                } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                    return original;
-                }
-            });
-        } catch (ReflectiveOperationException | RuntimeException unavailable) {
-            // Host keeps its original space and language switch.
         }
     }
 
