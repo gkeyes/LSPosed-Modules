@@ -71,11 +71,11 @@ jobs:
       - name: Wait for the exact module build
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 47139530885 --repo gkeyes/LSPosed-Modules --exit-status
+        run: gh run watch 47141994496 --repo gkeyes/LSPosed-Modules --exit-status
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47139530885
+          run-id: 47141994496
           name: wetype-native-space-60201
           path: module
       - name: Prepare upstream emulator tools
@@ -255,9 +255,15 @@ jobs:
           time.sleep(4)
           nodes=capture('wide-stage')
           chosen=choose(nodes,['5'])
-          print('Tapped accessibility digit:',chosen)
+          if chosen is None:
+              trace=subprocess.check_output(['adb','logcat','-d','-s','WeType60201'],text=True)
+              points=re.findall(r'S4_TEST_KEY5 (\d+) (\d+)',trace)
+              if points:
+                  subprocess.run(['adb','shell','input','tap',*points[-1]],check=True)
           time.sleep(1)
-          capture('after-digit')
+          final=capture('after-digit')
+          if not any(n['class'].endswith('EditText') and n['text']=='5' for n in final):
+              raise RuntimeError('Native digit 5 did not appear in the editor')
           PY
           adb shell uiautomator dump /data/local/tmp/ui.xml
           adb pull /data/local/tmp/ui.xml evidence/keyboard.xml
