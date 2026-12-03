@@ -17,7 +17,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47126364541
+          run-id: 47129718793
           name: wetype-native-space-60201
           path: module
       - name: Generate one-run transfer key
@@ -121,30 +121,38 @@ jobs:
           adb shell ime enable "$ime"
           adb shell ime set "$ime"
           adb shell input keyevent 82
-          adb shell am start -n local.wetype.gridfont.nativetrial3/local.wetype.gridfont.v60201.DiagnosticActivity
+          adb shell am start -W -n local.wetype.gridfont.nativetrial3/local.wetype.gridfont.v60201.DiagnosticActivity
           sleep 2
           python3 - <<'PY'
           import subprocess,xml.etree.ElementTree as ET,re,time
-          def tap(predicate):
-              subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],check=True,stdout=subprocess.DEVNULL)
-              ui=subprocess.check_output(['adb','shell','cat','/sdcard/ui.xml'])
-              for node in ET.fromstring(ui).iter('node'):
-                  if predicate(node.attrib):
-                      l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
-                      subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
-                      return
-              raise RuntimeError('Requested control missing')
-          tap(lambda n:'20' in n['text'] and n['class'].endswith('Button'))
-          tap(lambda n:n['class'].endswith('EditText'))
+          from pathlib import Path
+          for attempt in range(22):
+              subprocess.run(['adb','shell','uiautomator','dump','--compressed','/data/local/tmp/wetype-ui.xml'],stdout=subprocess.DEVNULL)
+              result=subprocess.run(['adb','shell','cat','/data/local/tmp/wetype-ui.xml'],capture_output=True)
+              try:
+                  tree=ET.fromstring(result.stdout)
+              except ET.ParseError:
+                  time.sleep(1);continue
+              controls=[n.attrib for n in tree.iter('node')]
+              test=next((n for n in controls if '20' in n['text'] and n['class'].endswith('Button')),None)
+              editor=next((n for n in controls if n['class'].endswith('EditText')),None)
+              if test and editor:break
+              time.sleep(1)
+          else:raise RuntimeError('Diagnostic controls unavailable')
+          Path('evidence/diagnostic-controls.xml').write_bytes(result.stdout)
+          for node in [test, editor]:
+              l,t,r,b=map(int,re.findall(r'\d+',node['bounds']))
+              subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+              time.sleep(.3)
           time.sleep(9)
           PY
-          adb shell uiautomator dump /sdcard/ui.xml
-          adb pull /sdcard/ui.xml evidence/keyboard.xml
+          adb shell uiautomator dump /data/local/tmp/ui.xml
+          adb pull /data/local/tmp/ui.xml evidence/keyboard.xml
           adb exec-out screencap -p > evidence/keyboard.png
           sleep 13
           adb shell input keyevent 4
-          adb shell uiautomator dump /sdcard/ui.xml
-          adb pull /sdcard/ui.xml evidence/diagnostic.xml
+          adb shell uiautomator dump /data/local/tmp/ui.xml
+          adb pull /data/local/tmp/ui.xml evidence/diagnostic.xml
           SH
       - uses: reactivecircus/android-emulator-runner@v2
         with:
