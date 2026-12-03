@@ -85,6 +85,7 @@ jobs:
           set -eu
           mkdir -p evidence
           finish() {
+            cp magisk-setup.txt evidence/ 2>/dev/null || true
             adb shell dumpsys input_method > evidence/input-method.txt || true
             adb logcat -d -s WeType60201 AndroidRuntime LSPosed Vector > evidence/module-log.txt || true
             adb exec-out screencap -p > evidence/tablet.png || true
@@ -101,10 +102,11 @@ jobs:
           for file in busybox magisk.apk avd_magisk.sh vector.zip; do adb push "$file" "/data/local/tmp/$file"; done
           adb shell sh /data/local/tmp/avd_magisk.sh > magisk-setup.txt 2>&1
           adb wait-for-device
-          adb shell /debug_ramdisk/magisk --sqlite "REPLACE INTO settings (key,value) VALUES('zygisk',1);"
+          adb shell "/debug_ramdisk/magisk --sqlite \"REPLACE INTO settings (key,value) VALUES('zygisk',1);\""
           adb shell /debug_ramdisk/magisk --install-module /data/local/tmp/vector.zip
           adb shell sh /data/local/tmp/avd_magisk.sh >> magisk-setup.txt 2>&1
           adb wait-for-device
+          for attempt in $(seq 1 90); do adb shell cmd package list packages com.tencent.wetype 2>/dev/null | grep -q com.tencent.wetype && break; sleep 2; done
           cli=/data/adb/modules/zygisk_vector/cli
           for attempt in $(seq 1 45); do adb shell sh "$cli" modules ls > evidence/modules.txt 2>&1 && break; sleep 2; done
           adb shell sh "$cli" modules enable local.wetype.gridfont.nativetrial3
