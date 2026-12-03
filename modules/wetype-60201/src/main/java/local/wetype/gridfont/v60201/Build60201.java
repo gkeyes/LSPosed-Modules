@@ -27,7 +27,6 @@ final class Build60201 {
         String layouts = "assets/keyboard/output/";
         return entryMatches(zip, "classes2.dex", DEX[1][0], DEX[1][1])
                 && entryMatches(zip, "classes3.dex", DEX[2][0], DEX[2][1])
-                && entryMatches(zip, "resources.arsc", 1809812, 1939635981L)
                 && entryMatches(zip, layouts + "S1ChineseT9Keyboard.json", 28910, 3385141111L)
                 && entryMatches(zip, layouts + "S1ChineseT9KeyboardLand.json", 28920, 1825799418L)
                 && entryMatches(zip, layouts + "S4NumberKeyboard.json", 25552, 4166866733L)
@@ -68,11 +67,21 @@ final class Build60201 {
             PackageInfo info=c.getPackageManager().getPackageInfo(APP,0);
             long code=android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
             if (!APP.equals(info.packageName)) return false;
-            if (code == 60201 && "4.0.2".equals(info.versionName)) return true;
             String checked = verifiedPatchPath;
-            return checked != null && info.applicationInfo != null
-                    && checked.equals(info.applicationInfo.sourceDir);
+            if (checked != null && info.applicationInfo != null && checked.equals(info.applicationInfo.sourceDir)) {
+                // Only these four numeric IDs are used by this renderer. A change to
+                // an unrelated string, icon, or translation does not invalidate it.
+                android.content.res.Resources resources = c.getResources();
+                return isId(resources, 0x7f0900e7, "fj") && isId(resources, 0x7f0902a4, "rl")
+                        && isId(resources, 0x7f0903c3, "zd") && isId(resources, 0x7f090498, "a55");
+            }
+            return code == 60201 && "4.0.2".equals(info.versionName);
         } catch (PackageManager.NameNotFoundException | RuntimeException e) { return false; }
     }
+    private static boolean isId(android.content.res.Resources resources, int id, String entry) {
+        return APP.equals(resources.getResourcePackageName(id)) && "id".equals(resources.getResourceTypeName(id))
+                && entry.equals(resources.getResourceEntryName(id));
+    }
+
     private Build60201() {}
 }
