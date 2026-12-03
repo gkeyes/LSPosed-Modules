@@ -80,6 +80,51 @@ jobs:
           curl -fsSL --retry 2 https://raw.githubusercontent.com/topjohnwu/Magisk/v27.0/scripts/avd_magisk.sh -o avd_magisk.sh
           curl -fsSL --retry 2 https://github.com/JingMatrix/Vector/releases/download/v2.2/Vector-v2.2-3080-Release.zip -o vector.zip
           unzip -p magisk.apk lib/x86_64/libbusybox.so > busybox
+          cat > Windows.java <<'JAVA'
+          import android.app.UiAutomation;
+          import android.accessibilityservice.AccessibilityServiceInfo;
+          import android.os.HandlerThread;
+          import android.view.accessibility.*;
+          import android.graphics.Rect;
+          import java.lang.reflect.*;
+          import android.util.Xml;
+          import org.xmlpull.v1.XmlSerializer;
+          public class Windows {
+            static void write(XmlSerializer out, AccessibilityNodeInfo node, int depth) throws Exception {
+              if (node == null || depth > 40) return;
+              Rect r=new Rect(); node.getBoundsInScreen(r);
+              out.startTag(null,"node");
+              out.attribute(null,"text",String.valueOf(node.getText()));
+              out.attribute(null,"desc",String.valueOf(node.getContentDescription()));
+              out.attribute(null,"class",String.valueOf(node.getClassName()));
+              out.attribute(null,"pkg",String.valueOf(node.getPackageName()));
+              out.attribute(null,"bounds",r.flattenToString());
+              for(int i=0; i<node.getChildCount(); i++) write(out,node.getChild(i),depth+1);
+              out.endTag(null,"node");
+            }
+            public static void main(String[] args) throws Exception {
+              HandlerThread t=new HandlerThread("Accessibility"); t.start();
+              Class<?> iface=Class.forName("android.app.IUiAutomationConnection");
+              Object c=Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance();
+              UiAutomation a=(UiAutomation)UiAutomation.class.getConstructor(android.os.Looper.class,iface).newInstance(t.getLooper(),c);
+              try {
+                UiAutomation.class.getMethod("connect").invoke(a);
+                AccessibilityServiceInfo info=a.getServiceInfo();
+                info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+                a.setServiceInfo(info);
+                Thread.sleep(600);
+                XmlSerializer out=Xml.newSerializer();out.setOutput(System.out,"UTF-8");
+                out.startTag(null,"windows");
+                for(AccessibilityWindowInfo w:a.getWindows())write(out,w.getRoot(),0);
+                out.endTag(null,"windows");out.flush();
+              } finally { t.quitSafely(); System.exit(0); }
+            }
+          }
+          JAVA
+          androidjar=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+          javac -source 8 -target 8 -classpath "$androidjar" Windows.java
+          d8=$(find "$ANDROID_HOME/build-tools" -name d8 | sort -V | tail -1)
+          "$d8" --lib "$androidjar" --min-api 26 --output windows.jar Windows.class
           cat > tablet.sh <<'SH'
           #!/bin/bash
           set -eu
@@ -96,6 +141,7 @@ jobs:
           adb shell wm size 2200x2480
           adb shell wm density 340
           adb shell getprop ro.product.cpu.abilist
+          adb push windows.jar /data/local/tmp/windows.jar
           adb install host.apk
           adb install module/wetype-60201-debug.apk
           adb shell dumpsys package com.tencent.wetype | grep -m1 versionCode | tee evidence/host.txt
@@ -144,7 +190,30 @@ jobs:
               l,t,r,b=map(int,re.findall(r'\d+',node['bounds']))
               subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
               time.sleep(.3)
-          time.sleep(9)
+          def capture(label):
+              data=subprocess.check_output(['adb','shell','CLASSPATH=/data/local/tmp/windows.jar','app_process','/system/bin','Windows'])
+              Path('evidence/'+label+'.xml').write_bytes(data)
+              subprocess.run(['adb','exec-out','screencap','-p'],stdout=open('evidence/'+label+'.png','wb'),check=True)
+              return [n.attrib for n in ET.fromstring(data).iter('node')]
+          def choose(nodes, words):
+              for word in words:
+                  for node in nodes:
+                      if word in (node['text'],node['desc']) and node['pkg']=='com.tencent.wetype':
+                          l,t,r,b=map(int,node['bounds'].split())
+                          if r>l and b>t:
+                              subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+                              return word
+              return None
+          time.sleep(3)
+          for step in range(8):
+              nodes=capture('input-'+str(step))
+              if not choose(nodes,['同意并继续','拼音九宫格','九宫格拼音','中文九宫格','九宫格','完成','开始使用','跳过','下一步']): break
+              time.sleep(2)
+          nodes=capture('after-setup')
+          chosen=choose(nodes,['5'])
+          print('Tapped accessibility digit:',chosen)
+          time.sleep(1)
+          capture('after-digit')
           PY
           adb shell uiautomator dump /data/local/tmp/ui.xml
           adb pull /data/local/tmp/ui.xml evidence/keyboard.xml
