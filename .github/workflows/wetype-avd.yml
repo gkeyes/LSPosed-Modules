@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   device:
     runs-on: ubuntu-24.04
@@ -13,6 +14,19 @@ jobs:
     steps:
       - name: Enable runner KVM
         run: sudo chmod a+rw /dev/kvm
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47067910026
+          name: wetype-native-space-60201
+          path: module
+      - name: Obtain the fingerprint-matched host from WeType
+        run: |
+          digest=32f516177ba4a186bcbf925813c0368f80c77f00b3a293c4c2dbd627da561a2a
+          for url in https://download.z.weixin.qq.com/app/android/4.0.2/wxkb_60201.apk https://z.weixin.qq.com/apk/download/64; do
+            if curl --fail --location --max-time 90 "$url" -o host.apk && echo "$digest  host.apk" | sha256sum --check; then exit 0; fi
+          done
+          exit 1
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -25,6 +39,11 @@ jobs:
             adb shell wm density 340
             adb shell getprop sys.boot_completed
             adb shell getprop ro.product.cpu.abilist
+            adb install host.apk
+            adb install module/wetype-60201-debug.apk
+            adb shell ime list -s | tr -d '\r' | grep '^com.tencent.wetype/' > ime-id
+            adb shell ime enable "$(head -1 ime-id)"
+            adb shell ime set "$(head -1 ime-id)"
             adb shell input keyevent 82
             adb shell am start -a android.settings.SETTINGS
             adb exec-out screencap -p > tablet-boot.png
