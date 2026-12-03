@@ -87,10 +87,28 @@ final class NativeNumberHostRegion {
             View v = group.getChildAt(i);
             if (v == original || v == ownClip || v == path || v.getVisibility() != View.VISIBLE) continue;
             if (v.getWindowToken() != token || !v.isLaidOut() || !stable(v)) return false;
+            // WeType places a keyboard-sized two-part visual layer beside the content.
+            // It remains in the host's normal dispatch order. Its bounds do not
+            // describe controls: reserving them blocks BOTH halves of a stock S1.
+            if (path != null && stockBackdrop(v)) continue;
             Rect rect = bounds(v);
             if (rect != null) reserved.add(rect);
         }
         return true;
+    }
+
+    private static boolean stockBackdrop(View view) {
+        if (!(view instanceof android.widget.LinearLayout group) || group.getChildCount() != 2
+                || group.isClickable() || group.isLongClickable()) return false;
+        View top = group.getChildAt(0), keys = group.getChildAt(1);
+        if (top.isClickable() || keys.isClickable() || top.isLongClickable() || keys.isLongClickable()
+                || top.getId() == View.NO_ID || keys.getId() == View.NO_ID) return false;
+        try {
+            return "aeq".equals(view.getResources().getResourceEntryName(top.getId()))
+                    && "dv".equals(view.getResources().getResourceEntryName(keys.getId()));
+        } catch (android.content.res.Resources.NotFoundException unknown) {
+            return false;
+        }
     }
 
     static boolean animationInFlight(ViewGroup group) {
