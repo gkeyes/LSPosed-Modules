@@ -139,7 +139,10 @@ jobs:
           trap finish EXIT
           adb root
           adb wait-for-device
-          adb shell wm size 2200x2480
+          adb shell cmd device_state print-states | tee evidence/device-states.txt
+          unfolded=$(awk '/OPENED|UNFOLDED/ && !/HALF|REAR/ {if (match($0,/identifier=[0-9]+/)) {print substr($0,RSTART+11,RLENGTH-11);exit}}' evidence/device-states.txt)
+          if [[ -n "$unfolded" ]]; then adb shell cmd device_state state "$unfolded"; fi
+          adb shell wm size 2172x3072
           adb shell wm density 340
           adb shell getprop ro.product.cpu.abilist
           adb push windows.jar /data/local/tmp/windows.jar
@@ -228,6 +231,17 @@ jobs:
               subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
               time.sleep(3)
           nodes=capture('wide-focused')
+          time.sleep(4)
+          nodes=capture('land-toolbar')
+          buttons=[]
+          for node in nodes:
+              if node['id']=='com.tencent.wetype:id/l_' and node['bounds'] not in buttons: buttons.append(node['bounds'])
+          buttons.sort(key=lambda p:int(p.split()[0]))
+          if len(buttons)>=2 and any(x['text']=='按住底部横线可移动键盘位置' for x in nodes) or (len(buttons)==2 and not any(x['id']=='com.tencent.wetype:id/zd' for x in nodes)):
+              l,t,r,b=map(int,buttons[0].split())
+              subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+              time.sleep(4)
+              nodes=capture('after-docking')
           chosen=choose(nodes,['5'])
           print('Tapped accessibility digit:',chosen)
           time.sleep(1)
@@ -246,7 +260,7 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
-          profile: pixel_tablet
+          profile: pixel_fold
           disable-animations: false
           script: bash tablet.sh
       - uses: actions/upload-artifact@v4
