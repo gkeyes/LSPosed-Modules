@@ -20,6 +20,8 @@ final class NativeNumberInflation {
     private final Class<?> number;
     private final NativeNumberTemplate data;
     private final Method layoutId;
+    private Method readActionListener, bindActionListener;
+    private Class<?> stockType;
     private final Field layoutFactory, normalLayout, wideLayout;
     private final ThreadLocal<Attempt> pending = new ThreadLocal<>();
     // Only used on the UI thread. Invalid instances remain guarded until Android drops them.
@@ -75,6 +77,12 @@ final class NativeNumberInflation {
                 return null;
             if (!module.deoptimize(drawer.getDeclaredMethod("i1"))) return null;
             Class<?> listener = Class.forName("wa.f", false, loader);
+            adapter.stockType = Class.forName(H + "keyboard.selfdraw.S1ChineseT9Keyboard", false, loader);
+            adapter.readActionListener = drawer.getDeclaredMethod("getKeyboardActionListener");
+            adapter.bindActionListener = drawer.getDeclaredMethod("setMKeyboardActionListener", listener);
+            if (adapter.readActionListener.getReturnType() != listener
+                    || adapter.bindActionListener.getReturnType() != void.class) return null;
+            adapter.bindActionListener.setAccessible(true);
             Method[] lifecycle = {number.getDeclaredMethod("h0", listener, Bundle.class),
                     number.getDeclaredMethod("e0"), number.getDeclaredMethod("f0")};
             for (Method m : lifecycle) {
@@ -152,8 +160,16 @@ final class NativeNumberInflation {
             pending.set(a);
             try {
                 View root = inflater.inflate(resource, parentForLayoutParams, false);
-                return root != null && root.getClass() == number && a.receiver == root && a.projected && !a.rejected
-                        && valid(root) && root.getParent() == null && !root.isAttachedToWindow() ? root : null;
+                if (root == null || root.getClass() != number || a.receiver != root || !a.projected || a.rejected
+                        || !valid(root) || root.getParent() != null || root.isAttachedToWindow()) return null;
+                Object stock = parentForLayoutParams.getParent();
+                if (stock == null || stock.getClass() != stockType) return null;
+                Object listener = readActionListener.invoke(stock);
+                if (listener == null) return null;
+                // The embedded S4 never becomes the selected keyboard, so its normal h0
+                // activation cannot supply this listener. Keep drawing and dispatch on S4.
+                bindActionListener.invoke(root, listener);
+                return readActionListener.invoke(root) == listener ? root : null;
             } finally {
                 pending.remove();
             }
