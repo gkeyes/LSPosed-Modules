@@ -97,6 +97,7 @@ jobs:
               out.attribute(null,"text",String.valueOf(node.getText()));
               out.attribute(null,"desc",String.valueOf(node.getContentDescription()));
               out.attribute(null,"class",String.valueOf(node.getClassName()));
+              out.attribute(null,"id",String.valueOf(node.getViewIdResourceName()));
               out.attribute(null,"pkg",String.valueOf(node.getPackageName()));
               out.attribute(null,"bounds",r.flattenToString());
               for(int i=0; i<node.getChildCount(); i++) write(out,node.getChild(i),depth+1);
@@ -110,7 +111,7 @@ jobs:
               try {
                 UiAutomation.class.getMethod("connect",int.class).invoke(a,1);
                 AccessibilityServiceInfo info=a.getServiceInfo();
-                info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+                info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
                 a.setServiceInfo(info);
                 Thread.sleep(600);
                 XmlSerializer out=Xml.newSerializer();out.setOutput(System.out,"UTF-8");
@@ -218,6 +219,15 @@ jobs:
               if not choose(nodes,['同意并继续','拼音九宫格','九宫格拼音','中文九宫格','九宫格','完成','开始使用','跳过','下一步']): break
               time.sleep(2)
           nodes=capture('after-setup')
+          subprocess.run(['adb','shell','wm','user-rotation','lock','1'],check=True)
+          time.sleep(4)
+          nodes=capture('wide-landscape')
+          if not any(n['pkg']=='com.tencent.wetype' for n in nodes):
+              ed=next(n for n in nodes if n['class'].endswith('EditText'))
+              l,t,r,b=map(int,ed['bounds'].split())
+              subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+              time.sleep(3)
+          nodes=capture('wide-focused')
           chosen=choose(nodes,['5'])
           print('Tapped accessibility digit:',chosen)
           time.sleep(1)
