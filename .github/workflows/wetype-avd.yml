@@ -10,14 +10,14 @@ permissions:
 jobs:
   device:
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 35
     steps:
       - name: Enable runner KVM
         run: sudo chmod a+rw /dev/kvm
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47067910026
+          run-id: 47126364541
           name: wetype-native-space-60201
           path: module
       - name: Generate one-run transfer key
@@ -31,6 +31,7 @@ jobs:
           retention-days: 1
       - name: Receive the exact host in runner temporary storage
         env:
+          READ_TOKEN: ${{ github.token }}
           ENVELOPE: https://api.github.com/repos/${{ github.repository }}/contents/qa-transfer/${{ github.run_id }}.json?ref=codex/wetype-native-space-60201
         run: |
           python3 - <<'PY'
@@ -44,7 +45,7 @@ jobs:
           key = serialization.load_pem_private_key((directory/'runner.key').read_bytes(),password=None)
           for _ in range(120):
               try:
-                  with urllib.request.urlopen(os.environ['ENVELOPE'],timeout=12) as response:
+                  with urllib.request.urlopen(urllib.request.Request(os.environ['ENVELOPE'],headers={'Authorization':'Bearer '+os.environ['READ_TOKEN']}),timeout=12) as response:
                       envelope = json.loads(base64.b64decode(json.load(response)['content']))
                   break
               except urllib.error.HTTPError as err:
@@ -54,41 +55,102 @@ jobs:
           dec = base64.b64decode
           shared = key.exchange(X25519PublicKey.from_public_bytes(dec(envelope['pub'])))
           aes = HKDF(algorithm=hashes.SHA256(),length=32,salt=None,info=b'wetype-avd').derive(shared)
-          url = AESGCM(aes).decrypt(dec(envelope['iv']),dec(envelope['data']),None).decode()
+          manifest = json.loads(AESGCM(aes).decrypt(dec(envelope['iv']),dec(envelope['data']),None))
           (directory/'runner.key').unlink()
-          try:
-              with urllib.request.urlopen(url,timeout=90) as incoming, open('host.apk','wb') as out:
-                  import shutil
-                  shutil.copyfileobj(incoming,out)
-          except Exception:
-              raise SystemExit('Host transfer failed')
+          import zipfile, shutil
+          archive = directory/'host.zip'
+          with archive.open('wb') as output:
+              for index, sha in enumerate(manifest['blobs']):
+                  request = urllib.request.Request('https://api.github.com/repos/gkeyes/LSPosed-Modules/git/blobs/'+sha,
+                      headers={'Authorization':'Bearer '+os.environ['READ_TOKEN'],'Accept':'application/vnd.github.raw+json'})
+                  with urllib.request.urlopen(request,timeout=90) as incoming:
+                      data = incoming.read()
+                  if data.startswith(b'{'):
+                      data = dec(json.loads(data)['content'])
+                  output.write(AESGCM(dec(manifest['key'])).decrypt(index.to_bytes(12,'big'),data,None))
+          with zipfile.ZipFile(archive) as bundle, bundle.open('base.apk') as incoming, open('host.apk','wb') as out:
+              shutil.copyfileobj(incoming,out)
+          archive.unlink()
           with open('host.apk','rb') as host:
               assert hashlib.file_digest(host,'sha256').hexdigest()=='32f516177ba4a186bcbf925813c0368f80c77f00b3a293c4c2dbd627da561a2a'
           PY
+      - name: Prepare upstream emulator tools
+        run: |
+          curl -fsSL --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -o magisk.apk
+          curl -fsSL --retry 2 https://raw.githubusercontent.com/topjohnwu/Magisk/v27.0/scripts/avd_magisk.sh -o avd_magisk.sh
+          curl -fsSL --retry 2 https://github.com/JingMatrix/Vector/releases/download/v2.2/Vector-v2.2-3080-Release.zip -o vector.zip
+          unzip -p magisk.apk lib/x86_64/libbusybox.so > busybox
+          cat > tablet.sh <<'SH'
+          #!/bin/bash
+          set -eu
+          mkdir -p evidence
+          finish() {
+            adb shell dumpsys input_method > evidence/input-method.txt || true
+            adb logcat -d -s WeType60201 AndroidRuntime LSPosed Vector > evidence/module-log.txt || true
+            adb exec-out screencap -p > evidence/tablet.png || true
+          }
+          trap finish EXIT
+          adb root
+          adb wait-for-device
+          adb shell wm size 2200x2480
+          adb shell wm density 340
+          adb shell getprop ro.product.cpu.abilist
+          adb install host.apk
+          adb install module/wetype-60201-debug.apk
+          adb shell dumpsys package com.tencent.wetype | grep -m1 versionCode | tee evidence/host.txt
+          for file in busybox magisk.apk avd_magisk.sh vector.zip; do adb push "$file" "/data/local/tmp/$file"; done
+          adb shell sh /data/local/tmp/avd_magisk.sh > magisk-setup.txt 2>&1
+          adb wait-for-device
+          adb shell /debug_ramdisk/magisk --sqlite "REPLACE INTO settings (key,value) VALUES('zygisk',1);"
+          adb shell /debug_ramdisk/magisk --install-module /data/local/tmp/vector.zip
+          adb shell sh /data/local/tmp/avd_magisk.sh >> magisk-setup.txt 2>&1
+          adb wait-for-device
+          cli=/data/adb/modules/zygisk_vector/cli
+          for attempt in $(seq 1 45); do adb shell sh "$cli" modules ls > evidence/modules.txt 2>&1 && break; sleep 2; done
+          adb shell sh "$cli" modules enable local.wetype.gridfont.nativetrial3
+          adb shell sh "$cli" scope set local.wetype.gridfont.nativetrial3 com.tencent.wetype/0
+          adb shell sh "$cli" scope ls local.wetype.gridfont.nativetrial3 > evidence/scope.txt
+          adb shell am force-stop com.tencent.wetype
+          ime=$(adb shell ime list -s | tr -d '\r' | grep '^com.tencent.wetype/' | head -1)
+          adb shell ime enable "$ime"
+          adb shell ime set "$ime"
+          adb shell input keyevent 82
+          adb shell am start -n local.wetype.gridfont.nativetrial3/local.wetype.gridfont.v60201.DiagnosticActivity
+          sleep 2
+          python3 - <<'PY'
+          import subprocess,xml.etree.ElementTree as ET,re,time
+          def tap(predicate):
+              subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],check=True,stdout=subprocess.DEVNULL)
+              ui=subprocess.check_output(['adb','shell','cat','/sdcard/ui.xml'])
+              for node in ET.fromstring(ui).iter('node'):
+                  if predicate(node.attrib):
+                      l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                      subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+                      return
+              raise RuntimeError('Requested control missing')
+          tap(lambda n:'20' in n['text'] and n['class'].endswith('Button'))
+          tap(lambda n:n['class'].endswith('EditText'))
+          time.sleep(9)
+          PY
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb pull /sdcard/ui.xml evidence/keyboard.xml
+          adb exec-out screencap -p > evidence/keyboard.png
+          sleep 13
+          adb shell input keyevent 4
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb pull /sdcard/ui.xml evidence/diagnostic.xml
+          SH
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_tablet
           disable-animations: false
-          script: |
-            adb shell wm size 2200x2480
-            adb shell wm density 340
-            adb shell getprop sys.boot_completed
-            adb shell getprop ro.product.cpu.abilist
-            adb install host.apk
-            adb install module/wetype-60201-debug.apk
-            adb shell ime list -s | tr -d '\r' | grep '^com.tencent.wetype/' > ime-id
-            adb shell ime enable "$(head -1 ime-id)"
-            adb shell ime set "$(head -1 ime-id)"
-            adb shell input keyevent 82
-            adb shell am start -n local.wetype.gridfont.nativetrial3/local.wetype.gridfont.v60201.DiagnosticActivity
-            adb exec-out screencap -p > tablet-boot.png
-            adb shell dumpsys input_method > ime-before.txt
+          script: bash tablet.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: tablet-boot-evidence
-          path: |
-            tablet-boot.png
-            ime-before.txt
+          name: tablet-device-evidence
+          if-no-files-found: ignore
+          path: evidence/
