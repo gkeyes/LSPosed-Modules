@@ -255,12 +255,19 @@ jobs:
           adb shell uiautomator dump /data/local/tmp/ui.xml
           adb pull /data/local/tmp/ui.xml evidence/diagnostic.xml
           SH
+      - name: Select an installed foldable hardware profile
+        id: fold
+        run: |
+          devices=$("$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list device)
+          profile=$(sed -nE '/^id: .*"[^"]*[Ff]old[^"]*"/s/.*"([^"]+)".*/\1/p' <<< "$devices" | head -1)
+          echo "profile=${profile:-pixel_tablet}" >> "$GITHUB_OUTPUT"
+          echo "Selected AVD profile: ${profile:-pixel_tablet}"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
-          profile: pixel_fold
+          profile: ${{ steps.fold.outputs.profile }}
           disable-animations: false
           script: bash tablet.sh
       - uses: actions/upload-artifact@v4
