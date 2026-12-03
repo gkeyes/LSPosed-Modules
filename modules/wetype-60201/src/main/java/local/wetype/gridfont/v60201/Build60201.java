@@ -12,6 +12,7 @@ final class Build60201 {
     static final String APP = "com.tencent.wetype", PROCESS = APP + ":hld";
     private static final String SIGNER = "9cff5c72f62319cad7a0b8515f6d788b0b462553f2db6037d4eaddfec1de9205";
     private static volatile String verifiedPatchPath;
+    private static volatile String validatedInstalledPath;
     // A matching template permits inspection. The package signer, resource roles,
     // reflective interface bindings and actual view ownership are checked separately.
     private static boolean compatibleKeyboard(ZipFile zip) throws Exception {
@@ -74,6 +75,8 @@ final class Build60201 {
         if (path == null || path.isEmpty()) return false;
         // Only the ~64 KiB manifest and the central directory are read, never the 231 MB host dex payloads.
         try (ZipFile z = new ZipFile(path)) {
+            verifiedPatchPath = null;
+            validatedInstalledPath = null;
             if (!compatibleKeyboard(z)) return false;
             verifiedPatchPath = path;
             return true;
@@ -82,6 +85,8 @@ final class Build60201 {
     static boolean installed(Context c) {
         if (c == null) return false;
         try {
+            String cached = validatedInstalledPath;
+            if (cached != null && APP.equals(c.getPackageName()) && cached.equals(c.getApplicationInfo().sourceDir)) return true;
             int flags = android.os.Build.VERSION.SDK_INT >= 28
                     ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
             PackageInfo info=c.getPackageManager().getPackageInfo(APP,flags);
@@ -92,8 +97,10 @@ final class Build60201 {
                 // Only these four numeric IDs are used by this renderer. A change to
                 // an unrelated string, icon, or translation does not invalidate it.
                 android.content.res.Resources resources = c.getResources();
-                return trustedSigner(info) && isId(resources, 0x7f0900e7, "fj") && isId(resources, 0x7f0902a4, "rl")
+                boolean supported = trustedSigner(info) && isId(resources, 0x7f0900e7, "fj") && isId(resources, 0x7f0902a4, "rl")
                         && isId(resources, 0x7f0903c3, "zd") && isId(resources, 0x7f090498, "a55");
+                if (supported) validatedInstalledPath = checked;
+                return supported;
             }
             return code == 60201 && "4.0.2".equals(info.versionName);
         } catch (PackageManager.NameNotFoundException | RuntimeException e) { return false; }
