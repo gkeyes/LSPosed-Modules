@@ -17,7 +17,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47129718793
+          run-id: 47136215048
           name: wetype-native-space-60201
           path: module
       - name: Generate one-run transfer key
@@ -242,6 +242,14 @@ jobs:
               subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
               time.sleep(4)
               nodes=capture('after-docking')
+          test=next(n for n in nodes if n['pkg'].startswith('local.wetype') and n['class'].endswith('Button') and '20' in n['text'])
+          editor=next(n for n in nodes if n['class'].endswith('EditText'))
+          for control in [test,editor]:
+              l,t,r,b=map(int,control['bounds'].split())
+              subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+              time.sleep(.5)
+          time.sleep(4)
+          nodes=capture('wide-stage')
           chosen=choose(nodes,['5'])
           print('Tapped accessibility digit:',chosen)
           time.sleep(1)
