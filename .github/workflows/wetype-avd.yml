@@ -112,8 +112,12 @@ jobs:
           adb shell sh "$cli" modules enable local.wetype.gridfont.nativetrial3
           adb shell sh "$cli" scope set local.wetype.gridfont.nativetrial3 com.tencent.wetype/0
           adb shell sh "$cli" scope ls local.wetype.gridfont.nativetrial3 > evidence/scope.txt
-          adb shell am force-stop com.tencent.wetype
-          ime=$(adb shell ime list -s | tr -d '\r' | grep '^com.tencent.wetype/' | head -1)
+          adb shell am kill com.tencent.wetype
+          adb shell input keyevent 82
+          for attempt in $(seq 1 45); do adb shell ime list -a -s | grep -q '^com.tencent.wetype/' && break; sleep 2; done
+          adb shell ime list -a -s > evidence/available-ime.txt
+          ime=$(adb shell ime list -a -s | tr -d '\r' | grep '^com.tencent.wetype/' | head -1)
+          test -n "$ime"
           adb shell ime enable "$ime"
           adb shell ime set "$ime"
           adb shell input keyevent 82
