@@ -31,7 +31,8 @@ final class NativeNumberBounds {
                 Key key = nativeKeys.get(i++);
                 if (key == null || !id.equals(key.id()) || !valid(key.draw()) || !valid(key.hit())) return false;
                 Rect hit = key.hit(), draw = key.draw();
-                if (!surface.contains(hit) || !hit.contains(draw) || hit.left < left || hit.top < precedingBottom
+                if (!surface.contains(hit) || !hit.contains(draw) || hit.left < left || draw.top < precedingBottom
+                        || (long) precedingBottom - hit.top > Math.ceil(key.bottomShadow())
                         || (long) hit.right - hit.left < minHit || (long) hit.bottom - hit.top < minHit
                         || !Float.isFinite(key.bottomShadow()) || key.bottomShadow() < 0f
                         || (double) draw.bottom + Math.ceil(key.bottomShadow()) > surface.bottom) return false;
