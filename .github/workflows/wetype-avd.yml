@@ -14,12 +14,6 @@ jobs:
     steps:
       - name: Enable runner KVM
         run: sudo chmod a+rw /dev/kvm
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 47136215048
-          name: wetype-native-space-60201
-          path: module
       - name: Generate one-run transfer key
         run: |
           openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/runner.key"
@@ -74,6 +68,16 @@ jobs:
           with open('host.apk','rb') as host:
               assert hashlib.file_digest(host,'sha256').hexdigest()=='32f516177ba4a186bcbf925813c0368f80c77f00b3a293c4c2dbd627da561a2a'
           PY
+      - name: Wait for the exact module build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 47139530885 --repo gkeyes/LSPosed-Modules --exit-status
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47139530885
+          name: wetype-native-space-60201
+          path: module
       - name: Prepare upstream emulator tools
         run: |
           curl -fsSL --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -o magisk.apk
