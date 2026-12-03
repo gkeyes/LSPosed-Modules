@@ -12,6 +12,7 @@ final class NativeNumberProbe implements NativeNumberAccess {
     private final NativeNumberInflation factory;
     private final NativeNumberLiveKeys keys;
     private Scene60201.State rejectedMeasure;
+    private boolean geometryReported;
 
     @Override public Scene60201.State rejectedMeasureReason() { return rejectedMeasure; }
 
@@ -84,6 +85,12 @@ final class NativeNumberProbe implements NativeNumberAccess {
             step = Scene60201.State.S4_PLACEMENT_REJECTED;
             var where = NativeNumberBounds.place(sideInWindow, stockWidth, stockHeight,
                     protectedRegions, nativeKeys, minHit);
+            if (where == null && !geometryReported && "userdebug".equals(android.os.Build.TYPE)) {
+                geometryReported = true;
+                android.util.Log.i("WeType60201", "S4 native geometry canvas=" + stockWidth + "x" + stockHeight
+                        + " side=" + sideInWindow + " min=" + minHit + " keys=" + nativeKeys);
+                android.util.Log.i("WeType60201", "S1 reserved geometry=" + protectedRegions);
+            }
             return where == null ? reject(step) : new Prepared(s4, where, stockWidth, stockHeight);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return reject(step);
