@@ -15,10 +15,33 @@ final class Build60201 {
     private static final String MANIFEST = "377ae1d9ae862bdc3006e92c5407482a5d36c56affbef18ee0191817021419fa";
     private static final long[][] DEX = {{8591948,3714723019L},{9265784,3254351472L},
             {10689428,1996004809L},{4055532,3312635607L}};
+    private static volatile String verifiedPatchPath;
+    private static boolean entryMatches(ZipFile zip, String name, long size, long crc) {
+        ZipEntry entry = zip.getEntry(name);
+        return entry != null && entry.getSize() == size && entry.getCrc() == crc;
+    }
+
+    // Same keyboard implementation and resource map with a repackaged manifest or
+    // an unrelated app update. No guessing when the obfuscated keyboard code moves.
+    private static boolean compatibleKeyboard(ZipFile zip) {
+        String layouts = "assets/keyboard/output/";
+        return entryMatches(zip, "classes2.dex", DEX[1][0], DEX[1][1])
+                && entryMatches(zip, "classes3.dex", DEX[2][0], DEX[2][1])
+                && entryMatches(zip, "resources.arsc", 1809812, 1939635981L)
+                && entryMatches(zip, layouts + "S1ChineseT9Keyboard.json", 28910, 3385141111L)
+                && entryMatches(zip, layouts + "S1ChineseT9KeyboardLand.json", 28920, 1825799418L)
+                && entryMatches(zip, layouts + "S4NumberKeyboard.json", 25552, 4166866733L)
+                && entryMatches(zip, layouts + "S4NumberKeyboardLand.json", 25441, 4069530022L);
+    }
+
     static boolean archive(String path) {
         if (path == null || path.isEmpty()) return false;
         // Only the ~64 KiB manifest and the central directory are read, never the 231 MB host dex payloads.
         try (ZipFile z = new ZipFile(path)) {
+            if (compatibleKeyboard(z)) {
+                verifiedPatchPath = path;
+                return true;
+            }
             ZipEntry e = z.getEntry("AndroidManifest.xml");
             if (e == null || e.getSize() != 65572) return false;
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -44,7 +67,11 @@ final class Build60201 {
         try {
             PackageInfo info=c.getPackageManager().getPackageInfo(APP,0);
             long code=android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
-            return APP.equals(info.packageName) && code==60201 && "4.0.2".equals(info.versionName);
+            if (!APP.equals(info.packageName)) return false;
+            if (code == 60201 && "4.0.2".equals(info.versionName)) return true;
+            String checked = verifiedPatchPath;
+            return checked != null && info.applicationInfo != null
+                    && checked.equals(info.applicationInfo.sourceDir);
         } catch (PackageManager.NameNotFoundException | RuntimeException e) { return false; }
     }
     private Build60201() {}
