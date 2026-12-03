@@ -20,13 +20,51 @@ jobs:
           run-id: 47067910026
           name: wetype-native-space-60201
           path: module
-      - name: Obtain the fingerprint-matched host from WeType
+      - name: Generate one-run transfer key
         run: |
-          digest=32f516177ba4a186bcbf925813c0368f80c77f00b3a293c4c2dbd627da561a2a
-          for url in https://download.z.weixin.qq.com/app/android/4.0.2/wxkb_60201.apk https://z.weixin.qq.com/apk/download/64; do
-            if curl --fail --location --max-time 90 "$url" -o host.apk && echo "$digest  host.apk" | sha256sum --check; then exit 0; fi
-          done
-          exit 1
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/runner.key"
+          openssl pkey -in "$RUNNER_TEMP/runner.key" -pubout -out runner-public.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-public-key
+          path: runner-public.pem
+          retention-days: 1
+      - name: Receive the exact host in runner temporary storage
+        env:
+          ENVELOPE: https://api.github.com/repos/${{ github.repository }}/contents/qa-transfer/${{ github.run_id }}.json?ref=codex/wetype-native-space-60201
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, time, urllib.request, urllib.error, hashlib
+          from pathlib import Path
+          from cryptography.hazmat.primitives import serialization, hashes
+          from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+          from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          directory = Path(os.environ['RUNNER_TEMP'])
+          key = serialization.load_pem_private_key((directory/'runner.key').read_bytes(),password=None)
+          for _ in range(120):
+              try:
+                  with urllib.request.urlopen(os.environ['ENVELOPE'],timeout=12) as response:
+                      envelope = json.loads(base64.b64decode(json.load(response)['content']))
+                  break
+              except urllib.error.HTTPError as err:
+                  if err.code != 404: raise
+              time.sleep(5)
+          else: raise SystemExit('No handoff received')
+          dec = base64.b64decode
+          shared = key.exchange(X25519PublicKey.from_public_bytes(dec(envelope['pub'])))
+          aes = HKDF(algorithm=hashes.SHA256(),length=32,salt=None,info=b'wetype-avd').derive(shared)
+          url = AESGCM(aes).decrypt(dec(envelope['iv']),dec(envelope['data']),None).decode()
+          (directory/'runner.key').unlink()
+          try:
+              with urllib.request.urlopen(url,timeout=90) as incoming, open('host.apk','wb') as out:
+                  import shutil
+                  shutil.copyfileobj(incoming,out)
+          except Exception:
+              raise SystemExit('Host transfer failed')
+          with open('host.apk','rb') as host:
+              assert hashlib.file_digest(host,'sha256').hexdigest()=='32f516177ba4a186bcbf925813c0368f80c77f00b3a293c4c2dbd627da561a2a'
+          PY
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -45,7 +83,7 @@ jobs:
             adb shell ime enable "$(head -1 ime-id)"
             adb shell ime set "$(head -1 ime-id)"
             adb shell input keyevent 82
-            adb shell am start -a android.settings.SETTINGS
+            adb shell am start -n local.wetype.gridfont.nativetrial3/local.wetype.gridfont.v60201.DiagnosticActivity
             adb exec-out screencap -p > tablet-boot.png
             adb shell dumpsys input_method > ime-before.txt
       - uses: actions/upload-artifact@v4
