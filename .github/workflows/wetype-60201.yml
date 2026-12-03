@@ -200,3 +200,15 @@ jobs:
             ${{ runner.temp }}/wetype-60201-release-3.0.3/wetype-gridfont-3.0.3-60201.apk
             ${{ runner.temp }}/wetype-60201-release-3.0.3/SHA256SUMS.txt
             ${{ runner.temp }}/wetype-60201-release-3.0.3/SIGNING-CERT-SHA256.txt
+
+      - name: Assemble installable native split preview
+        if: github.ref == 'refs/heads/codex/wetype-native-space-60201'
+        env:
+          WETYPE_NATIVE_TRIAL: 'true'
+        run: gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/codex/wetype-native-space-60201'
+        with:
+          name: wetype-native-space-60201
+          if-no-files-found: error
+          path: modules/wetype-60201/build/outputs/apk/debug/*.apk
