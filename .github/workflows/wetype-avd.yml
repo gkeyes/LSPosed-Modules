@@ -108,7 +108,7 @@ jobs:
               Object c=Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance();
               UiAutomation a=(UiAutomation)UiAutomation.class.getConstructor(android.os.Looper.class,iface).newInstance(t.getLooper(),c);
               try {
-                UiAutomation.class.getMethod("connect").invoke(a);
+                UiAutomation.class.getMethod("connect",int.class).invoke(a,1);
                 AccessibilityServiceInfo info=a.getServiceInfo();
                 info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
                 a.setServiceInfo(info);
@@ -164,6 +164,7 @@ jobs:
           adb shell ime list -a -s > evidence/available-ime.txt
           ime=$(adb shell ime list -a -s | tr -d '\r' | grep '^com.tencent.wetype/' | head -1)
           test -n "$ime"
+          adb shell settings put secure show_ime_with_hard_keyboard 1
           adb shell ime enable "$ime"
           adb shell ime set "$ime"
           adb shell input keyevent 82
@@ -205,8 +206,15 @@ jobs:
                               return word
               return None
           time.sleep(3)
-          for step in range(8):
+          for step in range(18):
               nodes=capture('input-'+str(step))
+              if not any(n['pkg']=='com.tencent.wetype' for n in nodes):
+                  ed=next((n for n in nodes if n['class'].endswith('EditText')),None)
+                  if ed:
+                      l,t,r,b=map(int,ed['bounds'].split())
+                      subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+                      time.sleep(2)
+                  continue
               if not choose(nodes,['同意并继续','拼音九宫格','九宫格拼音','中文九宫格','九宫格','完成','开始使用','跳过','下一步']): break
               time.sleep(2)
           nodes=capture('after-setup')
