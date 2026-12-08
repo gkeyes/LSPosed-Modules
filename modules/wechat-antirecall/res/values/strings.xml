@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">微信防撤回</string>
+    <string name="app_desc">微信 8.x 防撤回（LSPosed · LibXposed API 102 · 自适应升级）</string>
+</resources>
