@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | [主题导入与混搭](modules/theme-import) | 18 Fold 0.13.0，Fold 4 暂缓 | 主题壁纸，18 Fold 可选智能助理 |
 | [微信输入法双栏数字键盘](modules/wetype-gridfont) | 2.6.1 | 微信输入法 4.0.1（59201） |
-| [振动与触感联动](modules/haptic-gate) | 1.0 | 系统框架、微信输入法 |
+| [振动与触感联动](modules/haptic-gate) | [1.1（2）](https://github.com/gkeyes/LSPosed-Modules/releases/tag/haptic-gate-2-1.1) | 系统框架、微信输入法（自动识别按键振动设置） |
 | [FrameFit 画幅位置](modules/framefit) | 2.7.1 | 系统框架，适配小米宽折 |
 | [滴答清单 Local Pro](modules/ticktick-local-pro) | [1.0（1）](https://github.com/gkeyes/LSPosed-Modules/releases/tag/ticktick-local-pro-1-1.0-api102) | 滴答清单 8.2.4.0 |
 | [微信防撤回](modules/wechat-antirecall) | 1.5.1 | 微信 8.0.80（3220） |

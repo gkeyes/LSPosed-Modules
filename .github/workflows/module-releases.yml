@@ -1,6 +1,16 @@
 name: Publish signed module APKs
 on:
   workflow_dispatch:
+    inputs:
+      module:
+        description: Module to sign and publish
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - haptic-gate
+          - wetype-gridfont
   push:
     branches: [main]
     paths:
@@ -14,6 +24,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   import-theme-release:
+    if: github.event_name == 'push' || inputs.module == 'all'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -97,7 +108,7 @@ jobs:
               assert has_settings
           PY
       - name: Sign and verify APK
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && (inputs.module == 'all' || inputs.module == matrix.module)
         id: signed
         working-directory: modules/${{ matrix.module }}
         env:
@@ -144,7 +155,7 @@ jobs:
           sha256sum "$apk" > SHA256SUMS.txt
           printf 'tag=%s-%s-%s\napk=%s\n' "$MODULE" "$code" "$version" "$apk" >> "$GITHUB_OUTPUT"
       - name: Publish verified release
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && (inputs.module == 'all' || inputs.module == matrix.module)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.signed.outputs.tag }}
