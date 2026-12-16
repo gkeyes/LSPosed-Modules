@@ -1,23 +1,191 @@
 package local.hapticgate;
-import android.app.*;
+
+import android.app.Application;
+import android.app.Instrumentation;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.os.*;
+import android.content.pm.PackageManager;
+import android.inputmethodservice.InputMethodService;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.UserManager;
 import android.util.Log;
+import android.view.inputmethod.InputMethod;
 import io.github.libxposed.api.XposedModuleInterface;
-import java.lang.reflect.*;
-import java.util.concurrent.atomic.AtomicBoolean;
-final class Keyboard {
- static final String PKG="com.tencent.wetype", KEY="isEnableKeyVibrate"; static final AtomicBoolean started=new AtomicBoolean();
- static void install(Gate gate,XposedModuleInterface.PackageReadyParam p){
-  // One writer: the IME service process. Avoid competing snapshots across processes.
-  if(!PKG.equals(p.getPackageName())||!(PKG+":hld").equals(Application.getProcessName()))return;
-  try{gate.hook(Instrumentation.class.getDeclaredMethod("callApplicationOnCreate",Application.class)).intercept(c->{Object result=c.proceed();Application a=(Application)c.getArgs().get(0);if(PKG.equals(a.getPackageName())&&started.compareAndSet(false,true)){Handler h=new Handler(Looper.getMainLooper());h.post(()->start(a,h));}return result;});}catch(ReflectiveOperationException|RuntimeException|LinkageError e){Log.w("HapticGate","WeType startup hook unavailable",e);}
- }
- static void start(Application a, Handler h){try{ClassLoader l=a.getClassLoader();Class<?> m=l.loadClass(PKG+".plugin.hld.reactnative.model.KeystrokeEffectInfo"), j=l.loadClass("com.facebook.react.bridge.JavaOnlyMap"), r=l.loadClass("com.facebook.react.bridge.ReadableMap");Constructor<?> snap=m.getConstructor(), vals=m.getConstructor(boolean.class,int.class,boolean.class,int.class,boolean.class), map=j.getConstructor();Method get=m.getMethod(KEY), put=j.getMethod("putBoolean",String.class,boolean.class), apply=m.getMethod("setItemInfo",r);if(!r.isAssignableFrom(j)||get.getReturnType()!=boolean.class||apply.getReturnType()!=void.class||!Boolean.TRUE.equals(get.invoke(vals.newInstance(false,0,true,0,false)))||!Boolean.FALSE.equals(get.invoke(vals.newInstance(false,0,false,0,false))))throw new NoSuchMethodException("WeType vibration contract changed");
- SharedPreferences saved=a.getSharedPreferences("local.hapticgate.saved.v1",0);
- Gate.watch(a,h,()->{try{Boolean on=Gate.enabled(a);if(on==null)return;boolean current=(Boolean)get.invoke(snap.newInstance()); boolean target;
- if(!on){if(!saved.contains(KEY)&&!saved.edit().putBoolean(KEY,current).commit())return;target=false;}else{if(!saved.contains(KEY))return;target=current||saved.getBoolean(KEY,false);}
- if(target!=current){Object mask=map.newInstance();put.invoke(mask,KEY,target);apply.invoke(vals.newInstance(false,0,target,0,false),mask);if(!Boolean.valueOf(target).equals(get.invoke(snap.newInstance()))){Log.w("HapticGate","WeType readback mismatch");return;}}
- if(on)saved.edit().remove(KEY).commit();
- }catch(ReflectiveOperationException|RuntimeException|LinkageError e){Log.w("HapticGate","WeType sync skipped",e);}});}catch(ReflectiveOperationException|RuntimeException|LinkageError e){Log.w("HapticGate","WeType unsupported",e);}}
+import java.io.IOException;
+import java.util.Arrays;
+
+final class Keyboard implements Vibration.Snapshot {
+    private static final String PKG = "com.tencent.wetype", TAG = Gate.TAG;
+    private static final String CACHE = "vibration.route.v1", BUILD = "vibration.build.v1";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Keyboard active;
+    private static boolean waiting;
+    private final Application app;
+    private final SharedPreferences prefs;
+    private final Runnable retry = this::sync;
+    private int failures;
+    private Vibration setting;
+    private boolean pendingCommit;
+    private Boolean pendingValue;
+
+    static void install(Gate gate, XposedModuleInterface.PackageReadyParam p) {
+        if (!PKG.equals(p.getPackageName())) return;
+        // Application startup covers process restarts. The service hook also works if the
+        // application callback ran before the module, or the service process was renamed.
+        try {
+            gate.hook(Instrumentation.class.getDeclaredMethod("callApplicationOnCreate", Application.class))
+                    .intercept(chain -> {
+                        Object result = chain.proceed();
+                        Application a = (Application) chain.getArg(0);
+                        MAIN.post(() -> start(a, false));
+                        return result;
+                    });
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "WeType application callback unavailable", e);
+        }
+        try {
+            gate.hook(InputMethodService.class.getDeclaredMethod("onCreate")).intercept(chain -> {
+                Object result = chain.proceed();
+                Application a = ((InputMethodService) chain.getThisObject()).getApplication();
+                MAIN.post(() -> start(a, true));
+                return result;
+            });
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "WeType IME callback unavailable", e);
+        }
+    }
+
+    private static boolean imeProcess(Application a) {
+        Intent query = new Intent(InputMethod.SERVICE_INTERFACE).setPackage(PKG);
+        var matches = a.getPackageManager().queryIntentServices(query, PackageManager.ResolveInfoFlags.of(0));
+        return matches.size() == 1 && matches.get(0).serviceInfo != null
+                && Application.getProcessName().equals(matches.get(0).serviceInfo.processName);
+    }
+
+    private static void start(Application a, boolean fromService) {
+        try {
+            if (!PKG.equals(a.getPackageName()) || (!fromService && !imeProcess(a))) return;
+            if (active != null) {
+                if (fromService && active.setting != null) active.changed();
+                return;
+            }
+            UserManager users = a.getSystemService(UserManager.class);
+            if (!users.isUserUnlocked()) {
+                if (waiting) return;
+                BroadcastReceiver unlock = new BroadcastReceiver() {
+                    public void onReceive(Context context, Intent intent) {
+                        a.unregisterReceiver(this);
+                        waiting = false;
+                        start(a, fromService);
+                    }
+                };
+                a.registerReceiver(unlock, new IntentFilter(Intent.ACTION_USER_UNLOCKED), Context.RECEIVER_NOT_EXPORTED);
+                waiting = true;
+                if (users.isUserUnlocked()) MAIN.post(() -> start(a, fromService));
+                return;
+            }
+            Keyboard keyboard = new Keyboard(a);
+            keyboard.resolve();
+            active = keyboard;
+        } catch (PackageManager.NameNotFoundException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "WeType init skipped", e);
+        }
+    }
+
+    private Keyboard(Application app) {
+        this.app = app;
+        prefs = app.getSharedPreferences("local.hapticgate.saved.v1", 0);
+    }
+
+    private void resolve() throws PackageManager.NameNotFoundException {
+        var info = app.getPackageManager().getPackageInfo(PKG, PackageManager.PackageInfoFlags.of(0));
+        var ai = app.getApplicationInfo();
+        String[] paths = ai.splitSourceDirs == null ? new String[1]
+                : Arrays.copyOf(ai.splitSourceDirs, ai.splitSourceDirs.length + 1);
+        paths[paths.length - 1] = ai.sourceDir;
+        String build = info.getLongVersionCode() + ":" + info.lastUpdateTime + ":" + Arrays.hashCode(paths);
+        String cached = build.equals(prefs.getString(BUILD, null)) ? prefs.getString(CACHE, null) : null;
+        if (cached != null) {
+            try {
+                useDirect(cached);
+                return;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                prefs.edit().remove(CACHE).apply();
+                Log.w(TAG, "WeType cache invalid; rediscovering", e);
+            }
+        }
+        new Thread(() -> {
+            try {
+                String path = SettingFinder.discover(paths);
+                MAIN.post(() -> {
+                    try {
+                        useDirect(path);
+                        prefs.edit().putString(BUILD, build).putString(CACHE, path).apply();
+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                        useModel(e);
+                    }
+                });
+            } catch (IOException | RuntimeException | LinkageError e) {
+                MAIN.post(() -> useModel(e));
+            }
+        }, "HapticGate-discovery").start();
+    }
+
+    private void useDirect(String path) throws ReflectiveOperationException {
+        setting = SettingFinder.bind(app.getClassLoader(), path);
+        setting.read(); // Check readiness without changing the user's preference.
+        watch("storage");
+    }
+
+    private void useModel(Throwable reason) {
+        Log.w(TAG, "WeType storage route unavailable; trying settings model", reason);
+        try {
+            setting = new ModelSetting(app.getClassLoader());
+            watch("model");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            active = null;
+            Log.w(TAG, "WeType unsupported; no settings changed", e);
+        }
+    }
+
+    private void watch(String route) {
+        Gate.watch(app, MAIN, this::changed);
+        Log.i(TAG, "WeType ready: " + route);
+    }
+
+    private void changed() {
+        MAIN.removeCallbacks(retry);
+        failures = 0;
+        sync();
+    }
+
+    private void sync() {
+        try {
+            // SharedPreferences updates memory even when a disk commit fails.
+            if (pendingCommit && !save(pendingValue)) throw new IOException("Keyboard snapshot still pending");
+            Boolean on = Gate.enabled(app);
+            if (on == null) throw new IOException("Unknown master switch");
+            Vibration.sync(on, this, setting);
+            Log.i(TAG, "WeType sync OK; master=" + on);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError | IOException e) {
+            Log.w(TAG, "WeType sync incomplete", e);
+            if (++failures <= 3) MAIN.postDelayed(retry, 500L << failures);
+        }
+    }
+
+    public Boolean load() {
+        return prefs.contains(Vibration.KEY) ? prefs.getBoolean(Vibration.KEY, false) : null;
+    }
+
+    public boolean save(Boolean value) {
+        var edit = prefs.edit();
+        if (value == null) edit.remove(Vibration.KEY); else edit.putBoolean(Vibration.KEY, value);
+        pendingValue = value;
+        pendingCommit = !edit.commit();
+        return !pendingCommit;
+    }
 }

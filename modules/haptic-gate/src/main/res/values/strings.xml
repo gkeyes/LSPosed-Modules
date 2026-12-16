@@ -1,3 +1,4 @@
 <resources><string name="description">统一 HyperOS 控制中心振动与触感开关</string>    <string name="settings_title">统一触感开关</string>
-    <string name="settings_instructions">触感联动使用系统现有的振动开关。请在 LSPosed 启用模块并勾选系统框架和微信输入法。日常开关可在系统控制中心或声音与振动设置中调整。</string>
+    <string name="app_name">统一触感开关</string>
+    <string name="settings_instructions">请只启用一个版本，勾选系统框架和微信输入法，重启后唤起一次键盘。\n\n关闭控制中心振动时，记录并关闭系统触感与微信输入法按键振动。打开时恢复原设置。已打开的设置页可能需要退出再进入。\n\n切换版本或停用前先打开总振动，确认恢复后再停用。日志标签：HapticGate。</string>
 </resources>
